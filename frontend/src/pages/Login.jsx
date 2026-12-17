@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { GoogleLogin } from '@react-oauth/google';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import Icon from '../components/ui/Icon';
 import { validateEmail, validatePassword, MIN_PASSWORD } from '../lib/authValidation';
+import BrandMark from '../components/ui/BrandMark';
 
 function GoogleIcon() {
   return (
@@ -18,6 +19,7 @@ function GoogleIcon() {
 }
 
 export default function Login() {
+  useEffect(() => { document.title = 'SmartFin'; }, []);
   const { signup, login, googleLogin } = useAuth();
   const { t, lang, setLang } = useI18n();
   const navigate = useNavigate();
@@ -124,9 +126,9 @@ export default function Login() {
         {lang === 'he' ? 'EN' : 'עב'}
       </button>
 
-      <div className="card" style={styles.card}>
+      <div className="card login-card" style={styles.card}>
         <div style={styles.logoWrap}>
-          <div style={styles.logoIcon}>S</div>
+          <BrandMark size={48} />
         </div>
         <h1 style={styles.title}>SmartFin</h1>
         <p style={styles.subtitle}>{t('auth_tagline')}</p>
@@ -312,17 +314,11 @@ const styles = {
     textAlign: 'center',
   },
   logoWrap: { display: 'flex', justifyContent: 'center', marginBottom: 14 },
-  logoIcon: {
-    width: 48, height: 48, borderRadius: 14,
-    background: 'linear-gradient(135deg, var(--emerald-btn), #065f46)',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    color: '#ffffff', fontWeight: 800, fontSize: 22,
-  },
   title: {
     color: 'var(--text-0)', margin: 0, fontSize: 24, fontWeight: 700, letterSpacing: '-0.01em',
   },
   subtitle: {
-    color: 'var(--text-3)', marginTop: 4, marginBottom: 22, fontSize: 11,
+    color: 'var(--text-3)', marginTop: 4, marginBottom: 22, fontSize: 12,
     textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 600,
   },
   tabs: {
@@ -344,11 +340,11 @@ const styles = {
     height: 32, padding: '0 12px', borderRadius: 999,
     background: 'var(--card)', border: '1px solid var(--line-2)',
     color: 'var(--text-2)', cursor: 'pointer',
-    font: '600 12px Inter, sans-serif',
+    font: '600 12px var(--font-sans)',
   },
   inputBad: { borderColor: 'var(--rose)' },
   fieldErr: {
-    color: 'var(--rose)', fontSize: 11.5, lineHeight: 1.4,
+    color: 'var(--rose)', fontSize: 12, lineHeight: 1.4,
     textAlign: 'start', marginTop: 2,
   },
   pwHint: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 },
@@ -357,7 +353,7 @@ const styles = {
     background: 'var(--track)', overflow: 'hidden',
   },
   pwFill: { height: '100%', borderRadius: 999, transition: 'width .18s ease, background .18s ease' },
-  pwText: { fontSize: 11, textAlign: 'start', transition: 'color .18s ease' },
+  pwText: { fontSize: 12, textAlign: 'start', transition: 'color .18s ease' },
   errorBox: {
     background: 'var(--rose-soft)', border: '1px solid var(--rose)',
     borderRadius: 10, padding: '10px 12px',
@@ -365,7 +361,7 @@ const styles = {
   errorText: { color: 'var(--rose)', fontSize: 12.5, margin: 0, textAlign: 'start', lineHeight: 1.45 },
   divider: { display: 'flex', alignItems: 'center', gap: 10, margin: '20px 0 16px' },
   dividerLine: { flex: 1, height: 1, background: 'var(--line)' },
-  dividerText: { fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 600 },
+  dividerText: { fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 600 },
   googleBtnOuter: { position: 'relative', width: '100%', height: 46 },
   googleBtn: {
     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,

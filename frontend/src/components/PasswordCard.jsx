@@ -111,7 +111,7 @@ export default function PasswordCard() {
               value={next}
               onChange={e => setNext(e.target.value)}
             />
-            <span className="muted-2" style={{ fontSize: 11.5, textAlign: 'start' }}>
+            <span className="muted-2" style={{ fontSize: 12, textAlign: 'start' }}>
               {t('auth_err_password_short')}
             </span>
           </div>

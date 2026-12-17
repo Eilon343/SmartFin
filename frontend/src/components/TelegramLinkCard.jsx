@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../context/I18nContext';
 import Icon from './ui/Icon';
 import Toast from './ui/Toast';
+import { errorToast } from './ui/toastTone';
 import api from '../api/client';
+import { useConfirm } from '../context/ConfirmContext';
 
 /**
  * Links a Telegram chat to this account by issuing a short-lived, single-use code that the
@@ -15,6 +17,7 @@ import api from '../api/client';
  */
 export default function TelegramLinkCard() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const [linked, setLinked] = useState(null);   // null = not loaded yet
   const [code, setCode] = useState(null);       // { code, expires_at }
   const [remaining, setRemaining] = useState(0);
@@ -77,14 +80,14 @@ export default function TelegramLinkCard() {
       setCode(res.data);
       setCopied(false);
     } catch {
-      setToast(t('auth_err_generic'));
+      setToast(errorToast(t('auth_err_generic')));
     } finally {
       setBusy(false);
     }
   };
 
   const unlink = async () => {
-    if (!window.confirm(t('settings_tg_unlink_confirm'))) return;
+    if (!(await confirm({ title: t('confirm_tg_title'), body: t('confirm_tg_body'), confirmLabel: t('confirm_tg_btn'), danger: true }))) return;
     setBusy(true);
     try {
       await api.delete('/auth/telegram/link');
@@ -92,7 +95,7 @@ export default function TelegramLinkCard() {
       setCode(null);
       setToast(t('settings_tg_unlinked_toast'));
     } catch {
-      setToast(t('auth_err_generic'));
+      setToast(errorToast(t('auth_err_generic')));
     } finally {
       setBusy(false);
     }
@@ -168,13 +171,13 @@ export default function TelegramLinkCard() {
           </div>
 
           <div className="between" style={{ marginTop: 8 }}>
-            <span className="muted-2" style={{ fontSize: 11.5 }}>
+            <span className="muted-2" style={{ fontSize: 12 }}>
               {expired
                 ? t('settings_tg_code_expired')
                 : t('settings_tg_code_expires').replace('{time}', mmss)}
             </span>
             {!expired && (
-              <span className="muted-2" style={{ fontSize: 11.5 }}>{t('settings_tg_waiting')}</span>
+              <span className="muted-2" style={{ fontSize: 12 }}>{t('settings_tg_waiting')}</span>
             )}
           </div>
         </div>

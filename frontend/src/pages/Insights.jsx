@@ -3,198 +3,66 @@ import api from '../api/client';
 import Icon from '../components/ui/Icon';
 import PageHeader from '../components/ui/PageHeader';
 import Sk from '../components/ui/Skeleton';
-import Toast from '../components/ui/Toast';
 import { useI18n } from '../context/I18nContext';
 import { useSettings } from '../context/SettingsContext';
 import { currentCycle, getRecentCycles } from '../lib/cycle';
+import { money as fmt, moneySigned as fmtSign } from '../lib/money';
+import { catIcon, catColor } from '../lib/categories';
+import PeriodPicker from '../components/ui/PeriodPicker';
+import EmptyState from '../components/ui/EmptyState';
 
-const CAT_COLORS = [
-  '#f59e0b', '#60a5fa', '#a78bfa', '#f472b6', '#34d399', '#fb7185',
-  '#22d3ee', '#94a3b8', '#facc15', '#818cf8', '#4ade80', '#f97316',
-];
-const CAT_ICONS = {
-  food: 'utensils-crossed', groceries: 'utensils-crossed', restaurant: 'wine',
-  transport: 'car', transit: 'car', home: 'house', housing: 'house',
-  utilities: 'zap', leisure: 'wine', entertainment: 'tv',
-  health: 'heart-pulse', medical: 'heart-pulse', shopping: 'shopping-bag',
-  kids: 'baby', misc: 'package', other: 'package',
-  clothing: 'shirt', education: 'graduation-cap', travel: 'plane',
-  gym: 'dumbbell', sports: 'dumbbell', pets: 'paw-print',
-};
 
-function catIcon(name) {
-  const key = name?.toLowerCase().replace(/[^a-z]/g, '');
-  for (const [k, v] of Object.entries(CAT_ICONS)) if (key?.includes(k)) return v;
-  return 'tag';
-}
-const catColor = (i) => CAT_COLORS[i % CAT_COLORS.length];
-
-function fmt(n) {
-  if (n == null || Number.isNaN(n)) return '—';
-  return `‎₪${Math.round(n).toLocaleString('en-US')}‎`;
-}
-// Sign before the symbol, LTR-marked, same convention as the dashboard's fmtSign.
-function fmtSign(n) {
-  if (n == null || Number.isNaN(n)) return '—';
-  return `‎${n < 0 ? '−' : '+'}₪${Math.round(Math.abs(n)).toLocaleString('en-US')}‎`;
-}
 function ordinal(n) {
   const s = ['th', 'st', 'nd', 'rd'], v = n % 100;
   return n + (s[(v - 20) % 10] || s[v] || s[0]);
 }
 // Period options come from lib/cycle.getRecentCycles — see Dashboard.
 
-/* ---------- Donut ---------- */
-function DonutChart({ slices, activeId, pinnedId, onHover, onPin, size = 220, stroke = 28 }) {
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const total = slices.reduce((s, x) => s + x.value, 0) || 1;
-  const offsets = [];
-  {
-    let acc = 0;
-    for (const s of slices) { offsets.push(acc); acc += s.value / total; }
-  }
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ overflow: 'visible' }}>
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--input-bg)" strokeWidth={stroke} />
-      {slices.map((s, idx) => {
-        const frac = s.value / total;
-        const dash = c * frac;
-        const gap = c - dash;
-        const offset = -offsets[idx] * c;
-        const isActive = activeId === s.id;
-        const inactiveOpacity = activeId && !isActive ? 0.35 : 1;
-        return (
-          <circle key={s.id}
-            cx={size / 2} cy={size / 2} r={r}
-            fill="none" stroke={s.color} strokeWidth={isActive ? stroke + 4 : stroke}
-            strokeDasharray={`${Math.max(0, dash - 2)} ${gap + 2}`}
-            strokeDashoffset={offset}
-            strokeLinecap="butt"
-            transform={`rotate(-90 ${size / 2} ${size / 2})`}
-            style={{
-              cursor: 'pointer',
-              opacity: inactiveOpacity,
-              transition: 'opacity .2s, stroke-width .2s',
-              filter: isActive ? `drop-shadow(0 0 8px ${s.color}66)` : 'none',
-            }}
-            onMouseEnter={() => onHover(s.id)}
-            onMouseLeave={() => onHover(null)}
-            onClick={() => onPin(pinnedId === s.id ? null : s.id)}
-          />
-        );
-      })}
-    </svg>
-  );
-}
-
-function ExpenseDonutCard({ data, t }) {
-  const slices = useMemo(() => (data.by_category || [])
-    .map((c, i) => ({ id: c.category_id, name: c.name, color: catColor(i), value: c.spent, prev: c.prev_spent }))
-    .filter(s => s.value > 0)
+/* ---------- Spending by category: a ranked list ---------- */
+// Bars are scaled to the largest category, so the order and the gaps read at a glance;
+// each row says its share of the total and how it compares with the previous period.
+function CategoryBars({ data, t }) {
+  const rows = useMemo(() => (data.by_category || [])
+    .filter(c => c.spent > 0)
+    .map(c => ({ id: c.category_id, name: c.name, color: catColor(c.name), value: c.spent, prev: c.prev_spent }))
     .sort((a, b) => b.value - a.value), [data]);
-
-  const total = slices.reduce((s, x) => s + x.value, 0);
-  const [pinned, setPinned] = useState(null);
-  const [hovered, setHovered] = useState(null);
-  const active = pinned ?? hovered;
-  useEffect(() => { setPinned(null); setHovered(null); }, [data.month]);
-  const sel = active ? slices.find(s => s.id === active) : null;
-  const delta = sel ? sel.value - sel.prev : null;
-  const deltaPct = sel && sel.prev ? (delta / sel.prev) * 100 : null;
+  const total = rows.reduce((s, x) => s + x.value, 0);
+  const max = rows[0]?.value || 1;
 
   return (
-    <div className="card card-pad-lg">
-      <div className="between" style={{ marginBottom: 14 }}>
-        <div className="stack" style={{ gap: 4 }}>
-          <h3 className="h2">{t('ins_donut_title')}</h3>
-          <span className="muted" style={{ fontSize: 12 }}>{t('ins_donut_sub')}</span>
-        </div>
-        <span className="chip"><Icon name="pie-chart" size={11} /> {slices.length} {t('ins_donut_cats')}</span>
+    <section className="card card-pad-lg" aria-labelledby="ins-cats">
+      <div className="between" style={{ marginBottom: 14, alignItems: 'baseline' }}>
+        <h2 className="h2" id="ins-cats">{t('ins_cats_title')}</h2>
+        {rows.length > 0 && <span className="muted mono tnum" style={{ fontSize: 13 }}>{fmt(total)}</span>}
       </div>
-
-      <div className="ins-donut-grid">
-        <div className="ins-donut-col">
-          <div className="ins-donut" style={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-            {slices.length === 0 ? (
-              <div className="muted" style={{ fontSize: 13, padding: 40 }}>{t('ins_donut_empty')}</div>
-            ) : (
-              <DonutChart slices={slices} activeId={active} pinnedId={pinned} onHover={setHovered} onPin={setPinned} size={220} stroke={28} />
-            )}
-            {slices.length > 0 && (
-              <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
-                {/* Capped to the width of the ring's hole: the label is the one piece of text
-                    here that is user-named, and an uncapped one used to run out over the ring. */}
-                <div className="stack ins-donut-hole" style={{ alignItems: 'center', gap: 2, textAlign: 'center' }}>
-                  <span className="meta-label ins-donut-name">{sel ? sel.name : t('ins_donut_total')}</span>
-                  <div className="mono tnum ins-donut-center" style={{ fontSize: 26, fontWeight: 700, letterSpacing: '-0.02em' }} dir="ltr">
-                    {fmt(sel ? sel.value : total)}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-          {/* The comparison chip lives BELOW the ring, not inside it. Translated it runs to
-              two or three words, which no ring hole is wide enough for on a phone. The slot
-              keeps its height when empty so selecting a slice does not shift the legend. */}
-          {slices.length > 0 && (
-            <div className="ins-donut-note">
-              {sel ? (
-                deltaPct != null && (
-                  <span className={`chip ${delta > 0 ? 'down' : 'up'}`}>
-                    <Icon name={delta > 0 ? 'trending-up' : 'trending-down'} size={11} />
-                    {delta > 0 ? '+' : ''}{deltaPct.toFixed(0)}% {t('ins_donut_vs_prev')}
-                  </span>
-                )
-              ) : (
-                <span className="muted" style={{ fontSize: 11.5 }}>{t('ins_donut_spent_month')}</span>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="stack" style={{ gap: 6, minWidth: 0 }}>
-          {slices.map(s => {
-            const p = total ? (s.value / total) * 100 : 0;
-            const isActive = active === s.id;
+      {rows.length === 0 ? (
+        <p className="muted" style={{ margin: 0, fontSize: 14 }}>{t('ins_donut_empty')}</p>
+      ) : (
+        <ol className="ins-bars">
+          {rows.map(r => {
+            const share = total ? Math.round((r.value / total) * 100) : 0;
+            const delta = r.prev ? ((r.value - r.prev) / r.prev) * 100 : null;
             return (
-              <button key={s.id}
-                onMouseEnter={() => setHovered(s.id)}
-                onMouseLeave={() => setHovered(null)}
-                onClick={() => setPinned(pinned === s.id ? null : s.id)}
-                style={{
-                  display: 'grid', gridTemplateColumns: '12px 1fr auto', gap: 10, alignItems: 'center',
-                  padding: '8px 10px', borderRadius: 8,
-                  background: isActive ? 'var(--hover-bg-2)' : 'transparent',
-                  border: '1px solid ' + (isActive ? 'var(--line-2)' : 'transparent'),
-                  cursor: 'pointer', textAlign: 'left',
-                  color: 'inherit', font: 'inherit',
-                  opacity: active && !isActive ? 0.55 : 1, transition: 'opacity .15s, background .15s',
-                }}>
-                <span className="dot" style={{ background: s.color, width: 10, height: 10 }} />
-                <span style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {s.name}
+              <li key={r.id}>
+                <span className="ins-bar-name"><Icon name={catIcon(r.name)} size={14} color={r.color} /> {t(r.name)}</span>
+                <span className="ins-bar-amt mono tnum">{fmt(r.value)}</span>
+                <span className="ins-bar-track" aria-hidden="true">
+                  <span className="ins-bar-fill" style={{ width: `${Math.max(2, (r.value / max) * 100)}%`, background: r.color }} />
                 </span>
-                <span className="row" style={{ gap: 8 }}>
-                  <span className="muted-2 mono" style={{ fontSize: 11 }}>{p.toFixed(0)}%</span>
-                  <span className="mono tnum" style={{ fontSize: 12.5, fontWeight: 600 }} dir="ltr">{fmt(s.value)}</span>
+                <span className="ins-bar-meta">
+                  {t('ins_share').replace('{n}', share)}
+                  {delta != null && Math.abs(delta) >= 1 && (
+                    <> · <span className={delta > 0 ? 'ins-up' : 'ins-down'}>
+                      {t(delta > 0 ? 'ins_vs_prev_up' : 'ins_vs_prev_down').replace('{n}', Math.abs(Math.round(delta)))}
+                    </span></>
+                  )}
                 </span>
-              </button>
+              </li>
             );
           })}
-        </div>
-      </div>
-
-      <style>{`
-        .ins-donut-grid { display: grid; grid-template-columns: 240px 1fr; gap: 22px; align-items: center; }
-        .ins-donut-col { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-        .ins-donut-hole { max-width: 150px; }
-        .ins-donut-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-        .ins-donut-note { min-height: 24px; display: flex; align-items: center; justify-content: center; text-align: center; }
-        @media (max-width: 760px) { .ins-donut-grid { grid-template-columns: 1fr; } }
-        @media (max-width: 640px) { .ins-donut-hole { max-width: 118px; } }
-      `}</style>
-    </div>
+        </ol>
+      )}
+    </section>
   );
 }
 
@@ -286,7 +154,7 @@ function MomentumChart({ data, t }) {
           <span className="muted" style={{ fontSize: 12 }}>
             {t('ins_mom_sub').replace('{target}', fmt(target))}
           </span>
-          <span className="muted-2" style={{ fontSize: 11.5 }}>{targetNote}</span>
+          <span className="muted-2" style={{ fontSize: 12 }}>{targetNote}</span>
         </div>
         {target > 0 && (
           <span className={`chip ${isOver ? 'down' : 'up'}`}>
@@ -315,7 +183,7 @@ function MomentumChart({ data, t }) {
               <line x1={padL} x2={W - padR} y1={padT + innerH * (1 - g)} y2={padT + innerH * (1 - g)}
                     stroke="var(--row-divider, var(--line))" strokeWidth="1" />
               <text x={padL - 8} y={padT + innerH * (1 - g) + 3} textAnchor="end"
-                    fontSize="10" fill="var(--text-3)">
+                    fontSize="13" fill="var(--text-2)">
                 ₪{Math.round((yMax * g) / 1000)}k
               </text>
             </g>
@@ -324,7 +192,7 @@ function MomentumChart({ data, t }) {
           {Array.from({ length: data.days_in_cycle }).map((_, i) => (
             (i % 5 === 0 || i === data.days_in_cycle - 1) && (
               <text key={i} x={x(i)} y={H - 8} textAnchor="middle"
-                    fontSize="10" fill="var(--text-3)">{i + 1}</text>
+                    fontSize="13" fill="var(--text-2)">{i + 1}</text>
             )
           ))}
 
@@ -333,7 +201,7 @@ function MomentumChart({ data, t }) {
               <path d={idealPath} fill="none"
                     stroke="var(--text-3)" strokeWidth="1.5" strokeDasharray="4 4" />
               <text x={idealEnd[0] - 8} y={idealEnd[1] - 6} textAnchor="end"
-                    fontSize="10.5" fill="var(--text-3)">{t('ins_mom_ideal')}</text>
+                    fontSize="13" fill="var(--text-2)">{t('ins_mom_ideal')}</text>
             </>
           )}
 
@@ -366,11 +234,11 @@ function MomentumChart({ data, t }) {
             position: 'absolute', top: 8, left: 0, pointerEvents: 'none',
             transform: `translateX(${(x(hover.day) / W) * 100}%) translateX(-50%)`,
             background: 'var(--card-2, var(--card))', border: '1px solid var(--line-2)',
-            padding: '6px 10px', borderRadius: 8, fontSize: 11.5,
+            padding: '6px 10px', borderRadius: 8, fontSize: 12,
             boxShadow: '0 4px 12px rgba(0,0,0,0.08)', whiteSpace: 'nowrap',
           }}>
             <span className="muted-2">{t('ins_mom_day')} {hover.day + 1}</span>
-            <span className="mono tnum" style={{ fontWeight: 700, marginLeft: 8 }} dir="ltr">
+            <span className="mono tnum" style={{ fontWeight: 700, marginInlineStart: 8 }} dir="ltr">
               {fmt(hover.value)}
             </span>
           </div>
@@ -380,7 +248,7 @@ function MomentumChart({ data, t }) {
       <div className="legend" style={{ marginTop: 14, gap: 16 }}>
         <div><span className="dot" style={{ background: 'var(--emerald)' }} /> {t('ins_mom_legend_cum')}</div>
         <div><span style={{ width: 14, height: 1.5, background: 'var(--text-3)', display: 'inline-block' }} /> {t('ins_mom_legend_ideal')}</div>
-        <div className="muted" style={{ marginLeft: 'auto', fontSize: 12 }} dir="ltr">
+        <div className="muted" style={{ marginInlineStart: 'auto', fontSize: 12 }}>
           {t('ins_mom_summary')
             .replace('{v}', fmt(todayValue))
             .replace('{t}', fmt(target))
@@ -396,10 +264,10 @@ function MomentumChart({ data, t }) {
 function TrendBars({ data, t }) {
   const rows = (data.by_category || [])
     .filter(c => c.spent > 0 || c.three_mo_avg > 0)
-    .map((c, i) => {
+    .map((c) => {
       const delta = c.spent - c.three_mo_avg;
       const deltaPct = c.three_mo_avg ? (delta / c.three_mo_avg) * 100 : (c.spent > 0 ? 100 : 0);
-      return { ...c, color: catColor(i), icon: catIcon(c.name), delta, deltaPct };
+      return { ...c, color: catColor(c.name), icon: catIcon(c.name), delta, deltaPct };
     })
     .sort((a, b) => b.deltaPct - a.deltaPct);
 
@@ -439,12 +307,12 @@ function TrendBars({ data, t }) {
                   <Icon name={r.icon} size={14} />
                 </div>
                 <span style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {r.name}
+                  {t(r.name)}
                 </span>
-                <span className="trend-pct-mobile mono tnum" style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, color: barColor }}>
+                <span className="trend-pct-mobile mono tnum" style={{ marginInlineStart: 'auto', fontSize: 12, fontWeight: 700, color: barColor }}>
                   {isUp ? '+' : ''}{r.deltaPct.toFixed(0)}%
                 </span>
-                <span className="trend-amt-mobile mono tnum" style={{ fontSize: 11, color: 'var(--text-3)' }} dir="ltr">
+                <span className="trend-amt-mobile mono tnum" style={{ fontSize: 12, color: 'var(--text-3)' }} dir="ltr">
                   {fmt(r.spent)}
                 </span>
               </div>
@@ -457,21 +325,21 @@ function TrendBars({ data, t }) {
                     width: `${widthPct}%`,
                     background: barColor, opacity: 0.85,
                     borderRadius: isUp ? '0 4px 4px 0' : '4px 0 0 4px',
-                    transition: 'width .8s cubic-bezier(.2,.8,.2,1)',
+                    transition: 'width .3s ease-out',
                   }} />
                   <span className="trend-pct-desktop mono tnum" style={{
                     position: 'absolute', top: '50%',
                     left: isUp ? `calc(50% + ${widthPct}% + 8px)` : `calc(${50 - widthPct}% - 8px)`,
                     transform: isUp ? 'translateY(-50%)' : 'translate(-100%, -50%)',
-                    fontSize: 11, fontWeight: 600, color: barColor, whiteSpace: 'nowrap',
+                    fontSize: 12, fontWeight: 600, color: barColor, whiteSpace: 'nowrap',
                   }}>
                     {isUp ? '+' : ''}{r.deltaPct.toFixed(0)}%
                   </span>
                 </div>
               </div>
-              <div className="trend-amt-desktop mono tnum" style={{ fontSize: 12.5, textAlign: 'right' }} dir="ltr">
+              <div className="trend-amt-desktop mono tnum" style={{ fontSize: 12.5, textAlign: 'end' }}>
                 <span style={{ fontWeight: 600 }}>{fmt(r.spent)}</span>
-                <span className="muted-2" style={{ fontSize: 11 }}> / {fmt(r.three_mo_avg)}</span>
+                <span className="muted-2" style={{ fontSize: 12 }}> / {fmt(r.three_mo_avg)}</span>
               </div>
             </div>
           );
@@ -481,7 +349,7 @@ function TrendBars({ data, t }) {
       <style>{`
         .trend-row {
           display: grid;
-          grid-template-columns: 160px 1fr 130px;
+          grid-template-columns: 160px minmax(0, 1fr) 130px;
           gap: 14px;
           align-items: center;
         }
@@ -490,7 +358,7 @@ function TrendBars({ data, t }) {
         .trend-pct-mobile, .trend-amt-mobile { display: none; }
         @media (max-width: 640px) {
           .trend-row {
-            grid-template-columns: 1fr;
+            grid-template-columns: minmax(0, 1fr);
             gap: 6px;
           }
           .trend-bar { height: 6px; border-radius: 999px; }
@@ -546,13 +414,13 @@ function SmartInsights({ data, t, lang }) {
       tone: topPct > 0 ? 'down' : 'up', toneVar: topPct > 0 ? 'rose' : 'emerald',
       icon: catIcon(top.name), title: t('ins_top_title'),
       body: (
-        <>{t('ins_top_pre')} <strong dir="ltr">{fmt(top.spent)}</strong> {t('ins_top_on')} <strong>{top.name}</strong> {t('ins_top_this_month')}
-        {top.three_mo_avg > 0 && (
+        <>{t('ins_top_pre')} <strong>{fmt(top.spent)}</strong> {t('ins_top_on')} <strong>{t(top.name)}</strong> {t('ins_top_this_month')}
+        {top.three_mo_avg > 0 && Math.abs(topPct) >= 1 && (
           <>{t('ins_top_which_is')} <strong style={{ color: topPct > 0 ? 'var(--rose)' : 'var(--emerald)' }}>
             {topPct > 0 ? '+' : ''}{topPct.toFixed(0)}%</strong> {topPct > 0 ? t('ins_top_higher') : t('ins_top_lower')}</>
         )}.</>
       ),
-      stat: <span className="mono tnum" dir="ltr">{fmt(top.spent)}</span>,
+      stat: <span className="mono tnum">{fmt(top.spent)}</span>,
     });
   }
 
@@ -561,27 +429,21 @@ function SmartInsights({ data, t, lang }) {
       tone: 'idg', toneVar: 'indigo', icon: 'calendar-days', title: t('ins_wknd_title'),
       body: (
         <>{t('ins_wknd_pre')} <strong>{Math.abs(wkndPct).toFixed(0)}% {isWkndHigher ? t('ins_wknd_more') : t('ins_wknd_less')}</strong> {t('ins_wknd_post')}{' '}
-        <span className="muted" dir="ltr">({fmtSign(we - wd)} {t('ins_wknd_per_day')} · {fmt(we)} vs {fmt(wd)})</span></>
+        <span className="muted">({fmtSign(we - wd)} {t('ins_wknd_per_day')} · {fmt(we)} vs {fmt(wd)})</span></>
       ),
-      stat: (
-        <div className="row" style={{ gap: 4 }}>
-          <span className="mono tnum" style={{ fontSize: 11 }} dir="ltr">{t('ins_wknd_wd')} {fmt(wd)}</span>
-          <span className="muted-2">·</span>
-          <span className="mono tnum" style={{ fontSize: 11, color: 'var(--indigo)' }} dir="ltr">{t('ins_wknd_we')} {fmt(we)}</span>
-        </div>
-      ),
+      stat: null,
     });
   }
 
   if (cards.length === 0) {
-    return <div className="card card-pad muted" style={{ fontSize: 13 }}>{t('ins_smart_empty')}</div>;
+    return <div className="card card-pad muted" style={{ fontSize: 14 }}>{t('ins_smart_empty')}</div>;
   }
 
   return (
     <div className="grid grid-3">
       {cards.map((c, i) => (
-        <div key={i} className="card card-pad ins-card"
-             style={{ display: 'flex', flexDirection: 'column', gap: 12, animationDelay: `${i * 70}ms` }}>
+        <div key={i} className="card card-pad"
+             style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="between">
             <div className="row" style={{ gap: 10 }}>
               <div className="cat-icon" style={{
@@ -591,12 +453,7 @@ function SmartInsights({ data, t, lang }) {
               }}>
                 <Icon name={c.icon} size={16} />
               </div>
-              <div className="stack">
-                <span style={{ fontSize: 13, fontWeight: 600 }}>{c.title}</span>
-                <span className={`chip ${c.tone}`} style={{ alignSelf: 'flex-start', marginTop: 2 }}>
-                  <Icon name="sparkles" size={10} /> {t('ins_smart_chip')}
-                </span>
-              </div>
+              <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>{c.title}</h3>
             </div>
             <div style={{ fontSize: 12, fontWeight: 600 }}>{c.stat}</div>
           </div>
@@ -607,61 +464,6 @@ function SmartInsights({ data, t, lang }) {
   );
 }
 
-/* ---------- Export menu ---------- */
-function ExportMenu({ onExport, t }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-  useEffect(() => {
-    if (!open) return;
-    const onClick = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    document.addEventListener('mousedown', onClick);
-    return () => document.removeEventListener('mousedown', onClick);
-  }, [open]);
-
-  const opts = [
-    { id: 'pdf', icon: 'file-text', label: t('ins_export_pdf'), sub: t('ins_export_pdf_sub') },
-    { id: 'xlsx', icon: 'file-spreadsheet', label: t('ins_export_xlsx'), sub: t('ins_export_xlsx_sub') },
-    { id: 'csv', icon: 'file', label: t('ins_export_csv'), sub: t('ins_export_csv_sub') },
-  ];
-
-  return (
-    <div ref={ref} style={{ position: 'relative' }}>
-      <button className="btn primary" onClick={() => setOpen(o => !o)}>
-        <Icon name="download" size={14} />
-        <span className="ins-export-label-long">{t('ins_export_long')}</span>
-        <span className="ins-export-label-short">{t('ins_export_short')}</span>
-        <Icon name="chevron-down" size={12} style={{ marginLeft: 2 }} />
-      </button>
-      {open && (
-        <div style={{
-          position: 'absolute', top: 'calc(100% + 6px)', right: 0,
-          background: 'var(--card)', border: '1px solid var(--line-2)',
-          borderRadius: 12, boxShadow: '0 12px 32px rgba(0,0,0,0.12)', zIndex: 20,
-          minWidth: 220, padding: 6,
-        }}>
-          {opts.map(o => (
-            <button key={o.id}
-              onClick={() => { onExport(o.id); setOpen(false); }}
-              style={{
-                display: 'grid', gridTemplateColumns: '20px 1fr', gap: 12, alignItems: 'center',
-                padding: '10px 12px', borderRadius: 8, width: '100%',
-                background: 'transparent', border: 0, cursor: 'pointer',
-                color: 'var(--text-1)', textAlign: 'left',
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.background = 'var(--hover-bg)'}
-              onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}>
-              <Icon name={o.icon} size={15} color="var(--text-2)" />
-              <div className="stack">
-                <span style={{ fontSize: 13, fontWeight: 500 }}>{o.label}</span>
-                <span className="muted-2" style={{ fontSize: 11 }}>{o.sub}</span>
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 /* ---------- Page ---------- */
 export default function Insights() {
@@ -675,7 +477,6 @@ export default function Insights() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [toast, setToast] = useState('');
   const abortRef = useRef(null);
 
   const load = useCallback(() => {
@@ -700,14 +501,6 @@ export default function Insights() {
     return () => window.removeEventListener('smartfin:reload', load);
   }, [load]);
 
-  const onExport = (kind) => {
-    const sel = months.find(m => m.iso === month);
-    setToast(
-      t('ins_export_toast')
-        .replace('{kind}', kind.toUpperCase())
-        .replace('{label}', sel?.full || month)
-    );
-  };
 
   const sel = months.find(m => m.iso === month);
 
@@ -718,32 +511,19 @@ export default function Insights() {
         sub={`${t('ins_sub')} ${sel?.full || month}`}
         actions={
           <>
-            <div className="seg" role="tablist" aria-label={t('ins_select_month')}>
-              {months.map(m => (
-                <button key={m.iso} className={month === m.iso ? 'on' : ''} onClick={() => setMonth(m.iso)}>
-                  {m.label}
-                </button>
-              ))}
-            </div>
-            <ExportMenu onExport={onExport} t={t} />
+            <PeriodPicker options={months} value={month} onChange={setMonth} showRange={false} />
           </>
         }
       />
 
       {error ? (
-        <div className="card card-pad-lg" style={{ textAlign: 'center', padding: '48px 24px' }}>
-          <Icon name="wifi-off" size={32} color="var(--text-3)" />
-          <div style={{ marginTop: 14, fontSize: 15, fontWeight: 600, color: 'var(--text-1)' }}>
-            {t('ins_err_title')}
-          </div>
-          <div className="muted" style={{ marginTop: 6, fontSize: 13 }}>{error}</div>
-          <button className="btn primary" style={{ marginTop: 20 }} onClick={load}>
-            <Icon name="refresh-cw" size={14} /> {t('ins_retry')}
-          </button>
+        <div className="card">
+          <EmptyState tone="error" icon="wifi-off" title={t('ins_err_title')} body={error}
+            action={<button className="btn primary" onClick={load}><Icon name="refresh-cw" size={14} /> {t('ins_retry')}</button>} />
         </div>
       ) : loading || !data ? (
         <div className="stack" style={{ gap: 18 }}>
-          <div className="grid ins-row-1" style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: 18 }}>
+          <div className="grid ins-row-1" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.2fr)', gap: 18 }}>
             <Sk height={300} radius={14} />
             <Sk height={300} radius={14} />
           </div>
@@ -754,50 +534,28 @@ export default function Insights() {
         </div>
       ) : (
         <div className="ins-stack" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-          <div className="grid ins-row-1" style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: 18 }}>
-            <div className="ins-anim" style={{ animationDelay: '0ms' }}>
-              <ExpenseDonutCard data={data} t={t} />
-            </div>
-            <div className="ins-anim" style={{ animationDelay: '70ms' }}>
-              <MomentumChart data={data} t={t} />
-            </div>
-          </div>
-
-          <div className="ins-anim" style={{ animationDelay: '140ms' }}>
-            <TrendBars data={data} t={t} />
-          </div>
-
-          <div className="ins-anim" style={{ animationDelay: '210ms' }}>
-            <div className="between" style={{ marginBottom: 12 }}>
-              <h3 className="h2" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Icon name="sparkles" size={15} color="var(--indigo)" /> {t('ins_smart_title')}
-              </h3>
-              <span className="muted-2" style={{ fontSize: 11.5 }}>
-                {t('ins_smart_generated')} {new Date().toLocaleString(lang === 'he' ? 'he-IL' : 'en-US', { hour: 'numeric', minute: '2-digit' })}
-              </span>
-            </div>
+          <section aria-labelledby="ins-standout">
+            <h2 className="h2" id="ins-standout" style={{ marginBottom: 12 }}>{t('ins_smart_title')}</h2>
             <SmartInsights data={data} t={t} lang={lang} />
+          </section>
+
+          <div className="grid ins-row-1" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.2fr)', gap: 18, alignItems: 'start' }}>
+            <CategoryBars data={data} t={t} />
+            <MomentumChart data={data} t={t} />
           </div>
+
+          <TrendBars data={data} t={t} />
         </div>
       )}
 
-      <Toast msg={toast} onDone={() => setToast('')} />
 
       <style>{`
-        .ins-page .ins-anim { animation: insRise .45s cubic-bezier(.2,.8,.2,1) both; }
-        @keyframes insRise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
-        .ins-card { animation: insRise .4s cubic-bezier(.2,.8,.2,1) both; }
-        @media (max-width: 980px) { .ins-row-1 { grid-template-columns: 1fr !important; } }
+        @media (max-width: 980px) { .ins-row-1 { grid-template-columns: minmax(0, 1fr) !important; } }
         @media (max-width: 640px) {
           .ins-page .seg { flex: 1 1 100%; display: flex; }
           .ins-page .seg button { flex: 1; }
-          .ins-page .ins-export-label-long { display: none; }
-          .ins-page .ins-export-label-short { display: inline; }
-          .ins-page .ins-donut > svg { width: 172px !important; height: 172px !important; }
-          .ins-page .ins-donut-center { font-size: 22px !important; }
           .ins-page .card.card-pad-lg { padding: 16px !important; }
         }
-        .ins-page .ins-export-label-short { display: none; }
       `}</style>
     </div>
   );

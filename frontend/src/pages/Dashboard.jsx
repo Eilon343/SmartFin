@@ -9,10 +9,15 @@ import PageHeader from '../components/ui/PageHeader';
 import Modal from '../components/ui/Modal';
 import Drawer from '../components/ui/Drawer';
 import Toast from '../components/ui/Toast';
+import { errorToast } from '../components/ui/toastTone';
 import Sk from '../components/ui/Skeleton';
 import { useI18n } from '../context/I18nContext';
 import { useSettings } from '../context/SettingsContext';
-import { currentCycle, getRecentCycles, dayIndexIn, resolveCycle, cycleRangeLabel } from '../lib/cycle';
+import { currentCycle, getRecentCycles, dayIndexIn, resolveCycle } from '../lib/cycle';
+import { money as fmt } from '../lib/money';
+import { catIcon, catColor, TONE_COLOR } from '../lib/categories';
+import PeriodPicker from '../components/ui/PeriodPicker';
+import EmptyState from '../components/ui/EmptyState';
 
 /**
  * Which of the three things went wrong, in the user's words.
@@ -28,57 +33,6 @@ function errorKeyFor(err) {
   return 'dash_err_server';
 }
 
-const CAT_COLORS = [
-  '#f59e0b', '#60a5fa', '#a78bfa', '#f472b6', '#34d399', '#fb7185',
-  '#22d3ee', '#94a3b8', '#facc15', '#818cf8', '#4ade80', '#f97316',
-];
-const CAT_ICONS = {
-  food: 'utensils-crossed', groceries: 'utensils-crossed', restaurant: 'wine',
-  transport: 'car', transit: 'car', home: 'house', housing: 'house',
-  utilities: 'zap', leisure: 'wine', entertainment: 'tv',
-  health: 'heart-pulse', medical: 'heart-pulse', shopping: 'shopping-bag',
-  kids: 'baby', misc: 'package', other: 'package',
-  clothing: 'shirt', education: 'graduation-cap', travel: 'plane',
-  gym: 'dumbbell', sports: 'dumbbell', pets: 'paw-print',
-};
-
-function catIcon(name) {
-  const key = name?.toLowerCase().replace(/[^a-z]/g, '');
-  for (const [k, v] of Object.entries(CAT_ICONS)) {
-    if (key?.includes(k)) return v;
-  }
-  return 'tag';
-}
-
-function catColor(index) {
-  return CAT_COLORS[index % CAT_COLORS.length];
-}
-
-// Currency: sign placed before symbol ("-₪221" not "₪-221"). Uses U+2212 for visual weight.
-// \u200E is the Left-To-Right Mark, forcing browsers to correctly order punctuation/symbols in RTL context.
-function fmt(n, dp = 0) {
-  if (n == null || Number.isNaN(n)) return '—';
-  const sign = n < 0 ? '−' : '';
-  return `\u200E${sign}₪${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}\u200E`;
-}
-
-function fmtSign(n) {
-  if (n == null || Number.isNaN(n)) return '—';
-  return `\u200E${n >= 0 ? '+' : '−'}₪${Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: 0 })}\u200E`;
-}
-
-// Safe MoM %: handles null prev (no data), zero prev (undefined ratio), and zero-to-zero.
-// Returns { value: number|null, label: string, valid: boolean }.
-function safePctChange(curr, prev) {
-  if (prev == null || curr == null) return { value: null, label: 'N/A', valid: false };
-  if (prev === 0) {
-    if (curr === 0) return { value: 0, label: '0.0%', valid: true };
-    // Undefined ratio (division by zero) — show N/A rather than fake Infinity/100%.
-    return { value: null, label: 'N/A', valid: false };
-  }
-  const v = ((curr - prev) / Math.abs(prev)) * 100;
-  return { value: v, label: `\u200E${v >= 0 ? '+' : ''}${v.toFixed(1)}%\u200E`, valid: true };
-}
 
 function formatDate(isoOrDateStr, lang = 'en') {
   const d = new Date(isoOrDateStr);
@@ -94,11 +48,11 @@ function CategoryCard({ budget, color, icon, onOpen }) {
   const hasLimit = !budget.no_budget && budget.effective_limit != null;
   const p = hasLimit ? pct(budget.spent, budget.effective_limit) : 0;
   const toneMap = tone(p);
-  const barColor = { ok: 'var(--emerald)', warn: 'var(--amber)', over: 'var(--rose)' }[toneMap];
+  const barColor = TONE_COLOR[toneMap];
   const over = hasLimit && budget.spent > budget.effective_limit;
   return (
-    <div className="card card-pad cat-card focusable" tabIndex={0} onClick={onOpen}
-      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onOpen()}>
+    <div className="card card-pad cat-card focusable" role="button" aria-haspopup="dialog" tabIndex={0} onClick={onOpen}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
       <div className="between" style={{ marginBottom: 10 }}>
         <div className="cat-icon" style={{ color, width: 36, height: 36, borderRadius: 10 }}>
           <Icon name={icon} size={17} />
@@ -113,7 +67,7 @@ function CategoryCard({ budget, color, icon, onOpen }) {
           {fmt(budget.spent)}
         </span>
         {hasLimit && (
-          <span className="mono tnum muted" style={{ fontSize: 11 }}>
+          <span className="mono tnum muted" style={{ fontSize: 12 }}>
             / {fmt(budget.effective_limit)}
           </span>
         )}
@@ -121,7 +75,7 @@ function CategoryCard({ budget, color, icon, onOpen }) {
       {hasLimit && <ProgressBar value={budget.spent} max={budget.effective_limit} height={5} />}
       {hasLimit && (
         <div style={{ marginTop: 8 }}>
-          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.04em', color: barColor }}>
+          <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.04em', color: barColor }}>
             {over
               ? `${t('dash_over_by')} ${fmt(budget.spent - budget.effective_limit)}`
               : `${fmt(budget.remaining)} ${t('dash_left')}`}
@@ -129,7 +83,7 @@ function CategoryCard({ budget, color, icon, onOpen }) {
         </div>
       )}
       {!hasLimit && (
-        <span className="muted-2" style={{ fontSize: 11 }}>{t('dash_no_budget')}</span>
+        <span className="muted-2" style={{ fontSize: 12 }}>{t('dash_no_budget')}</span>
       )}
     </div>
   );
@@ -195,9 +149,9 @@ function CategoryDrawer({ budget, color, icon, expenses, onClose, onReload }) {
                 <button type="button" className="btn ghost icon" onClick={() => setEditing(false)}><Icon name="x" size={14} /></button>
               </div>
               <div className="field">
-                <label>{t('dash_monthly_limit')}</label>
-                <input className="input mono" type="number" step="1" min="1" autoFocus
-                  value={limitVal} onChange={e => setLimitVal(e.target.value)} placeholder="e.g. 2000" />
+                <label htmlFor="dash-dash-monthly-limit">{t('dash_monthly_limit')}</label>
+                <input id="dash-dash-monthly-limit" className="input mono" type="number" step="1" min="1" autoFocus
+                  value={limitVal} onChange={e => setLimitVal(e.target.value)} placeholder="2000" />
               </div>
               <label className="row" style={{ gap: 8, cursor: 'pointer', fontSize: 13 }}>
                 <input type="checkbox" checked={carryOver} onChange={e => setCarryOver(e.target.checked)} />
@@ -256,7 +210,7 @@ function CategoryDrawer({ budget, color, icon, expenses, onClose, onReload }) {
             <div key={e.expense_id} className="between" style={{ padding: '12px 0', borderBottom: '1px solid var(--row-divider)' }}>
               <div className="stack">
                 <span style={{ fontSize: 13.5, fontWeight: 500 }}>{t(e.description || e.category_name) || (e.description || e.category_name)}</span>
-                <span className="muted-2" style={{ fontSize: 11 }}>{formatDate(e.created_at, lang)}</span>
+                <span className="muted-2" style={{ fontSize: 12 }}>{formatDate(e.created_at, lang)}</span>
               </div>
               <span className="mono tnum" style={{ fontWeight: 600 }} dir="ltr">−{fmt(e.amount)}</span>
             </div>
@@ -291,32 +245,27 @@ function SavingsCard({ goals, onContribute, onEdit, onNew }) {
           const p = pct(g.saved_amount, g.target_amount);
           return (
             <div key={g.goal_id} className="goal">
-              <Ring value={g.saved_amount} max={g.target_amount} color={color} size={84} stroke={8} label={`${Math.round(p)}%`} />
-              <div className="stack" style={{ gap: 8, minWidth: 0 }}>
-                <div className="between" style={{ gap: 8 }}>
-                  <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                    <Icon name={icon} size={14} color={color} />
-                    <span style={{ fontWeight: 600, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {g.name}
-                    </span>
-                  </div>
-                  <div className="row" style={{ gap: 4 }}>
-                    <button className="btn ghost icon" style={{ width: 28, height: 28, color: 'var(--text-2)' }} onClick={() => onEdit(g)}>
-                      <Icon name="pencil" size={12} />
-                    </button>
-                    <button className="btn ghost" style={{ height: 28, padding: '0 10px', fontSize: 12 }} onClick={() => onContribute(g)}>
-                      <Icon name="plus" size={12} /> Add
-                    </button>
-                  </div>
+              <Ring value={g.saved_amount} max={g.target_amount} color={color} size={64} stroke={7} label={`${Math.round(p)}%`} />
+              <div className="stack" style={{ gap: 6, minWidth: 0 }}>
+                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                  <Icon name={icon} size={14} color={color} />
+                  <span className="clamp-2" style={{ fontWeight: 600, fontSize: 14 }} title={g.name}>{g.name}</span>
                 </div>
-                <div className="between">
-                  <span className="mono tnum" style={{ fontWeight: 600, fontSize: 13 }}>
-                    {fmt(g.saved_amount)} <span className="muted" style={{ fontWeight: 400 }}>/ {fmt(g.target_amount)}</span>
-                  </span>
-                  <span className="muted" style={{ fontSize: 11 }}>{t('dash_ongoing')}</span>
-                </div>
+                <span className="mono tnum" style={{ fontWeight: 600, fontSize: 13 }}>
+                  {fmt(g.saved_amount)} <span className="muted" style={{ fontWeight: 400 }}>/ {fmt(g.target_amount)}</span>
+                </span>
                 <div className="pb-track" style={{ height: 4 }}>
                   <div className="pb-fill" style={{ width: Math.min(100, p) + '%', background: color }} />
+                </div>
+                <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
+                  <button className="btn ghost icon row-icon-btn" style={{ color: 'var(--text-2)' }} onClick={() => onEdit(g)}
+                    title={t('common_edit')} aria-label={`${t('common_edit')}: ${g.name}`}>
+                    <Icon name="pencil" size={14} />
+                  </button>
+                  <button className="btn ghost" style={{ height: 36, padding: '0 10px', fontSize: 13, whiteSpace: 'nowrap' }} onClick={() => onContribute(g)}
+                    aria-label={`${t('dash_add_money')}: ${g.name}`}>
+                    <Icon name="plus" size={13} /> {t('dash_add_money')}
+                  </button>
                 </div>
               </div>
             </div>
@@ -350,8 +299,8 @@ function ContributeModal({ open, goal, onClose, onSubmit }) {
           {fmt(goal.saved_amount)} of {fmt(goal.target_amount)} ({Math.round(pct(goal.saved_amount, goal.target_amount))}%)
         </div>
         <div className="field">
-          <label>{t('dash_amt_add')}</label>
-          <input className="input mono" type="number" step="1" autoFocus value={amt} onChange={(e) => setAmt(e.target.value)} placeholder="500" />
+          <label htmlFor="dash-dash-amt-add">{t('dash_amt_add')}</label>
+          <input id="dash-dash-amt-add" className="input mono" type="number" step="1" autoFocus value={amt} onChange={(e) => setAmt(e.target.value)} placeholder="500" />
         </div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           {[100, 250, 500, 1000].map(v => (
@@ -406,24 +355,25 @@ function SubscriptionsMini({ subs, onTogglePause }) {
       </div>
       <div style={{ flex: 1 }}>
         {subs.slice(0, 5).map(s => (
-          <div key={s.subscription_id} className="sub-row" style={{ gridTemplateColumns: '36px 1fr auto 40px' }}>
+          <div key={s.subscription_id} className="sub-row" style={{ gridTemplateColumns: '36px minmax(0, 1fr) auto 40px' }}>
             <div style={{ width: 36, height: 36, borderRadius: 9, background: 'var(--hover-bg-2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Icon name={subIcon(s.name)} size={15} color="var(--text-1)" />
             </div>
             <div className="stack" style={{ opacity: s.paused ? 0.6 : 1, flex: 1, minWidth: 0 }}>
-              <div className="row" style={{ gap: 8 }}>
-                <span style={{ fontWeight: 500, fontSize: 13.5 }}>{s.name}</span>
-                {!!s.paused && <span className="chip" style={{ fontSize: 11, padding: '2px 6px', background: 'var(--hover-bg)' }}>paused</span>}
+              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <span style={{ fontWeight: 500, fontSize: 14, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={s.name}>{s.name}</span>
               </div>
-              <span className="muted-2" style={{ fontSize: 11 }}>{t('dash_next_on')} {lang === 'he' ? s.day_of_month : ordinal(s.day_of_month)}</span>
+              <span className="muted-2" style={{ fontSize: 12 }}>
+                {s.paused ? <><Icon name="pause" size={11} /> {t('sub_paused')}</> : <>{t('dash_next_on')} {lang === 'he' ? s.day_of_month : ordinal(s.day_of_month)}</>}
+              </span>
             </div>
             <span className="mono tnum" style={{ fontSize: 13, opacity: s.paused ? 0.6 : 1 }}>{fmt(s.amount, s.amount % 1 ? 2 : 0)}</span>
             <button
               className="btn ghost icon"
               style={{ width: 40, height: 40, color: 'var(--text-1)' }}
               onClick={() => onTogglePause(s)}
-              title={s.paused ? "Resume" : "Pause"}
-              aria-label={s.paused ? "Resume" : "Pause"}
+              title={s.paused ? t('sub_resume') : t('sub_pause')}
+              aria-label={`${s.paused ? t('sub_resume') : t('sub_pause')} ${s.name}`}
             >
               <Icon name={s.paused ? "play" : "pause"} size={16} style={{ fill: 'currentColor' }} />
             </button>
@@ -453,7 +403,7 @@ function BalanceCard({ balances }) {
         <div className="stack">
           <span className="meta-label">{t('bal_title')}</span>
           <span className="big-num" style={{ fontSize: 34, marginTop: 6 }} dir="ltr">{fmt(balances.current_total, 0)}</span>
-          <span className="muted-2" style={{ fontSize: 11.5 }}>
+          <span className="muted-2" style={{ fontSize: 12 }}>
             {current.map(a => `${a.bank}${a.account ? ` ··${a.account}` : ''}`).join(' · ')}{asOf ? ` · ${t('bal_as_of')} ${asOf}` : ''}
           </span>
         </div>
@@ -487,6 +437,7 @@ function RecurringCard({ recurring, aheadThisCycle }) {
     { key: 'inst', icon: 'credit-card', label: t('rec_installments'), amount: recurring.installments?.monthly_commitment || 0, count: recurring.installments?.active_count || 0, to: '/subscriptions' },
     { key: 'loans', icon: 'landmark', label: t('rec_loans'), amount: recurring.loans?.total_monthly_payment || 0, count: recurring.loans?.count || 0, to: '/loans' },
   ];
+  if (parts.every(p => p.count === 0) && !aheadThisCycle) return null;
   return (
     <section className="card card-pad-lg" style={{ marginBottom: 22 }}>
       <div className="between" style={{ marginBottom: 14, gap: 12, flexWrap: 'wrap' }}>
@@ -496,23 +447,23 @@ function RecurringCard({ recurring, aheadThisCycle }) {
         </div>
         <div className="stack" style={{ alignItems: 'flex-end' }}>
           <span className="big-num" style={{ fontSize: 28 }} dir="ltr">{fmt(recurring.total_monthly || 0, 0)}</span>
-          <span className="muted-2" style={{ fontSize: 11 }}>{t('dash_mo')}</span>
+          <span className="muted-2" style={{ fontSize: 12 }}>{t('dash_mo')}</span>
         </div>
       </div>
-      <div className="grid grid-3">
-        {parts.map(p => (
-          <Link key={p.key} to={p.to} className="card card-pad" style={{ textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div style={{ width: 36, height: 36, borderRadius: 9, background: 'var(--hover-bg-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-              <Icon name={p.icon} size={16} />
-            </div>
-            <div className="stack" style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ fontWeight: 500, fontSize: 13 }}>{p.label}</span>
-              <span className="muted-2" style={{ fontSize: 11 }}>{p.count} {t('dash_active')}</span>
-            </div>
-            <span className="mono tnum" style={{ fontSize: 14 }} dir="ltr">{fmt(p.amount, 0)}</span>
-          </Link>
+      {/* A plain list, not cards in a card, and only the kinds this person has: "₪0 · 0 active"
+          rows for loans nobody took out were noise. */}
+      <ul className="rec-list">
+        {parts.filter(p => p.count > 0).map(p => (
+          <li key={p.key}>
+            <Link to={p.to} className="rec-row">
+              <Icon name={p.icon} size={16} color="var(--text-2)" />
+              <span className="rec-row-label">{p.label}</span>
+              <span className="muted-2 rec-row-count">{p.count} {t('dash_active')}</span>
+              <span className="mono tnum" dir="ltr">{fmt(p.amount, 0)}</span>
+            </Link>
+          </li>
         ))}
-      </div>
+      </ul>
       {aheadThisCycle > 0 && (
         <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>
           <Icon name="calendar-clock" size={12} /> {t('rec_ahead').replace('{amount}', fmt(aheadThisCycle, 0))}
@@ -526,7 +477,6 @@ function RecurringCard({ recurring, aheadThisCycle }) {
 function TransactionsTable({ expenses }) {
   const { lang, t } = useI18n();
   const PAGE_SIZE = 5;
-  const [page, setPage] = useState(0);
   const [sortBy, setSortBy] = useState('date');
 
   const sorted = useMemo(() => {
@@ -541,32 +491,12 @@ function TransactionsTable({ expenses }) {
     return arr;
   }, [expenses, sortBy, lang]);
 
-  useEffect(() => { setPage(0); }, [sortBy]);
-  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages - 1);
-  const pageItems = sorted.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
-
-  const touchStartX = useRef(null);
-  const touchStartY = useRef(null);
-  const onTouchStart = (e) => {
-    const tp = e.touches[0];
-    touchStartX.current = tp.clientX;
-    touchStartY.current = tp.clientY;
-  };
-  const onTouchEnd = (e) => {
-    if (touchStartX.current == null) return;
-    const tp = e.changedTouches[0];
-    const dx = tp.clientX - touchStartX.current;
-    const dy = tp.clientY - touchStartY.current;
-    touchStartX.current = null;
-    if (Math.abs(dx) < 50 || Math.abs(dy) > Math.abs(dx)) return;
-    const swipeNext = lang === 'he' ? dx > 0 : dx < 0;
-    if (swipeNext) setPage(p => Math.min(totalPages - 1, p + 1));
-    else setPage(p => Math.max(0, p - 1));
-  };
+  // The five newest (or largest), and a link to the full list. Paging and swiping through
+  // the month belongs on Expenses, where rows can be searched and edited.
+  const pageItems = sorted.slice(0, PAGE_SIZE);
 
   return (
-    <div className="card" style={{ overflow: 'hidden', touchAction: 'pan-y' }} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+    <div className="card" style={{ overflow: 'hidden' }}>
       <div className="between" style={{ padding: '18px 22px 12px' }}>
         <div className="stack">
           <h3 className="h2">{t('dash_recent_tx')}</h3>
@@ -574,7 +504,8 @@ function TransactionsTable({ expenses }) {
         </div>
         <select
           className="select"
-          style={{ height: 32, padding: '0 8px', fontSize: 12 }}
+          aria-label={t('exp_sort')}
+          style={{ height: 32, paddingInlineStart: 10, paddingInlineEnd: 36, fontSize: 12 }}
           value={sortBy}
           onChange={e => setSortBy(e.target.value)}
         >
@@ -593,7 +524,7 @@ function TransactionsTable({ expenses }) {
             <span style={{ fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {t(e.description || e.category_name) || (e.description || e.category_name)}
             </span>
-            <span className="tx-meta-mobile muted-2" style={{ fontSize: 11, gap: 8, display: 'flex' }}>
+            <span className="tx-meta-mobile muted-2" style={{ fontSize: 12, gap: 8 }}>
               {formatDate(e.created_at, lang)} · {t(e.category_name) || e.category_name}
             </span>
           </div>
@@ -608,9 +539,9 @@ function TransactionsTable({ expenses }) {
             {e.is_virtual ? (
               <span className="vr virtual">{t('tx_savings')}</span>
             ) : e.source === 'bank_sync' ? (
-              <span className="vr" style={{ background: '#1a1a1a', color: '#f5f5f7', fontSize: 11, fontWeight: 600 }}>{t('tx_bank_sync')}</span>
+              <span className="vr" style={{ background: '#1a1a1a', color: '#f5f5f7', fontSize: 12, fontWeight: 600 }}>{t('tx_bank_sync')}</span>
             ) : e.source === 'apple_pay' ? (
-              <span className="vr" style={{ background: 'var(--hover-bg-2)', color: 'var(--text-1)', fontSize: 11 }}>Apple Pay</span>
+              <span className="vr" style={{ background: 'var(--hover-bg-2)', color: 'var(--text-1)', fontSize: 12 }}>Apple Pay</span>
             ) : e.source === 'bot' ? (
               <span className="vr" style={{ background: 'var(--indigo-soft)', color: 'var(--indigo)' }}>{t('bot')}</span>
             ) : e.source === 'web' ? (
@@ -625,31 +556,10 @@ function TransactionsTable({ expenses }) {
         <div style={{ padding: '24px 22px', color: 'var(--text-3)', fontSize: 13 }}>{t('dash_no_tx_month')}</div>
       )}
       {sorted.length > PAGE_SIZE && (
-        <div className="between pager">
-          <span className="muted pager-count" style={{ fontSize: 12 }}>
-            {safePage * PAGE_SIZE + 1}–{Math.min((safePage + 1) * PAGE_SIZE, sorted.length)} / {sorted.length}
-          </span>
-          <div className="row" style={{ gap: 8 }}>
-            <button
-              className="btn"
-              style={{ height: 30, padding: '0 10px', fontSize: 12, opacity: safePage === 0 ? 0.5 : 1 }}
-              disabled={safePage === 0}
-              onClick={() => setPage(p => Math.max(0, p - 1))}
-            >
-              <Icon name="chevron-left" size={14} />
-            </button>
-            <span className="muted" style={{ fontSize: 12, minWidth: 56, textAlign: 'center' }}>
-              {safePage + 1} / {totalPages}
-            </span>
-            <button
-              className="btn"
-              style={{ height: 30, padding: '0 10px', fontSize: 12, opacity: safePage >= totalPages - 1 ? 0.5 : 1 }}
-              disabled={safePage >= totalPages - 1}
-              onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
-            >
-              <Icon name="chevron-right" size={14} />
-            </button>
-          </div>
+        <div className="tx-foot">
+          <Link to="/expenses" className="link-more">
+            {t('dash_all_expenses').replace('{n}', sorted.length)} <Icon name="chevron-right" size={14} />
+          </Link>
         </div>
       )}
     </div>
@@ -697,7 +607,6 @@ function NetPosition({ pnl, expenses }) {
   const currYear = new Date(`${pnl.month}-01T00:00:00Z`).getFullYear();
 
   const diff = lastNet != null ? currentNet - lastNet : 0;
-  const pctChange = safePctChange(currentNet, lastNet);
   const up = diff >= 0;
   // Clarity: negative net = spending exceeds income. Avoid double-negatives in copy.
   const isDeficit = currentNet < 0;
@@ -711,7 +620,8 @@ function NetPosition({ pnl, expenses }) {
   const today = new Date();
   const startDate = new Date(`${pnl.cycle_start}T00:00:00`);
   const cycleEnd = new Date(`${pnl.cycle_end}T00:00:00`);
-  const endDate = today > startDate && today < cycleEnd ? today : cycleEnd;
+  const isLive = today >= startDate && today < cycleEnd;
+  const endDate = isLive ? today : cycleEnd;
   const startStr = startDate.toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'short', day: '2-digit' });
   const endStr = endDate.toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'short', day: '2-digit' });
 
@@ -725,37 +635,33 @@ function NetPosition({ pnl, expenses }) {
 
   return (
     <div className="card card-pad-lg" style={{ marginBottom: 20 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 40, alignItems: 'center' }} className="np-grid">
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 40, alignItems: 'center' }} className="np-grid">
 
         <div className="stack" style={{ gap: 16 }}>
-          <div className="row" style={{ gap: 10, textTransform: 'uppercase', fontSize: 11, fontWeight: 700, letterSpacing: 0.5, color: 'var(--text-2)' }}>
+          <div className="row" style={{ gap: '6px 10px', flexWrap: 'wrap', textTransform: 'uppercase', fontSize: 12, fontWeight: 700, letterSpacing: 0.5, color: 'var(--text-2)' }}>
             <span>{t('dash_net_pos')} — {currMonthName} {currYear}</span>
-            <span className="chip" style={{ background: 'var(--hover-bg-2)', color: 'var(--text-1)', textTransform: 'none', fontWeight: 600 }}>
-              <Icon name="wallet" size={11} /> {t('dash_live')}
-            </span>
-          </div>
-
-          <div className="row" style={{ alignItems: 'flex-start', gap: 6 }}>
-            {lang === 'he' ? (
-              <>
-                <span style={{ fontSize: 46, fontWeight: 700, letterSpacing: -1, lineHeight: 1 }}>
-                  {Math.abs(currentNet).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
-                </span>
-                <span style={{ fontSize: 24, fontWeight: 600, color: 'var(--text-2)', marginTop: 8 }}>{currentNet < 0 ? '−' : ''}₪</span>
-              </>
-            ) : (
-              <>
-                <span style={{ fontSize: 24, fontWeight: 600, color: 'var(--text-2)', marginTop: 8 }}>{currentNet < 0 ? '−' : ''}₪</span>
-                <span style={{ fontSize: 46, fontWeight: 700, letterSpacing: -1, lineHeight: 1 }}>
-                  {Math.abs(currentNet).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
-                </span>
-              </>
+            {isLive && (
+              <span className="chip" style={{ background: 'var(--hover-bg-2)', color: 'var(--text-1)', textTransform: 'none', fontWeight: 600 }}>
+                <Icon name="wallet" size={11} /> {t('dash_live')}
+              </span>
             )}
           </div>
 
-          <div style={{ padding: '12px 14px', background: isForecastDeficit ? 'rgba(244, 63, 94, 0.1)' : 'rgba(16, 185, 129, 0.1)', borderRadius: 8, borderLeft: `3px solid ${forecastColor}`, marginTop: 4 }}>
-            <div className="row" style={{ gap: 8, fontSize: 13, color: 'var(--text-1)' }}>
-              <Icon name="sparkles" size={14} color={forecastColor} />
+          {/* Whole shekels, the same rounding as fmt() in the sentence below it. */}
+          {/* The row follows the page direction (flush right in Hebrew); only the amount
+              itself is held left-to-right, so "₪3,797" never reads as "3,797₪-". */}
+          <div className="row">
+            <bdi dir="ltr" style={{ display: 'inline-flex', alignItems: 'flex-start', gap: 6 }}>
+              <span style={{ fontSize: 24, fontWeight: 600, color: 'var(--text-2)', marginTop: 8 }}>{currentNet < 0 ? '−' : ''}₪</span>
+              <span style={{ fontSize: 46, fontWeight: 700, letterSpacing: -1, lineHeight: 1 }}>
+                {Math.abs(currentNet).toLocaleString('en-US', { maximumFractionDigits: 0 })}
+              </span>
+            </bdi>
+          </div>
+
+          <div style={{ padding: '12px 14px', background: isForecastDeficit ? 'var(--rose-soft)' : 'var(--emerald-soft)', borderRadius: 10, marginTop: 4 }}>
+            <div className="row" style={{ gap: 10, fontSize: 14, color: 'var(--text-1)', alignItems: 'flex-start' }}>
+              <Icon name={isForecastDeficit ? 'trending-down' : 'trending-up'} size={16} color={forecastColor} style={{ marginTop: 2, flexShrink: 0 }} />
               <span>
                 {isDeficit
                   ? <>{t('dash_np_exceeds')} <strong dir="ltr">{fmt(Math.abs(currentNet))}</strong>. </>
@@ -789,25 +695,17 @@ function NetPosition({ pnl, expenses }) {
             </div>
           )}
 
+          {/* An absolute difference, never a percentage: net is a balance that can sit near
+              zero, and a ratio against a near-zero base printed "+1011.4%". */}
           {lastNet != null && prevMonthName && (
-            <div className="row" style={{ gap: 12, marginTop: 4 }}>
-              <span
-                className={`chip ${pctChange.valid ? (up ? 'up' : 'down') : ''}`}
-                style={{ fontWeight: 600 }}
-                title={pnl.prev_is_mtd
-                  ? (lang === 'he' ? `עד יום ${pnl.prev_as_of_day} בכל מחזור` : `Through day ${pnl.prev_as_of_day} of each cycle`)
-                  : undefined}
-              >
-                <Icon name={pctChange.valid ? (up ? 'trending-up' : 'trending-down') : 'minus'} size={12} />
-                <span dir="ltr">{pctChange.label}</span> {pnl.prev_is_mtd ? t('dash_vs_same_time_last') : t('dash_vs_last')}
-              </span>
-              <span className="row" style={{ gap: 4, fontSize: 13, fontWeight: 500, color: 'var(--text-2)' }}>
-                <Icon name={up ? 'triangle' : 'triangle-down'} size={10} style={{ fill: 'currentColor', opacity: 0.8 }} />
-                {lang === 'he' ? (
-                  <>{t('dash_from')} {prevMonthName} <span dir="ltr">{fmtSign(diff)}</span></>
-                ) : (
-                  <>{fmtSign(diff)} {t('dash_from')} {prevMonthName}</>
-                )}
+            <div className="row" style={{ gap: 8, marginTop: 4, fontSize: 14 }}>
+              <span className={`chip ${Math.round(diff) === 0 ? '' : up ? 'up' : 'down'}`} style={{ fontWeight: 600, fontSize: 13 }}>
+                <Icon name={Math.round(diff) === 0 ? 'minus' : up ? 'trending-up' : 'trending-down'} size={13} />
+                {Math.round(diff) === 0
+                  ? t('dash_delta_same_mtd').replace('{month}', prevMonthName)
+                  : t(`dash_delta_${up ? 'more' : 'less'}${pnl.prev_is_mtd ? '_mtd' : ''}`)
+                      .replace('{amount}', fmt(Math.abs(diff)))
+                      .replace('{month}', prevMonthName)}
               </span>
             </div>
           )}
@@ -820,7 +718,7 @@ function NetPosition({ pnl, expenses }) {
         </div>
 
         <div className="stack" style={{ gap: 16, height: '100%', justifyContent: 'space-between' }}>
-          <div className="between" style={{ textTransform: 'uppercase', fontSize: 11, fontWeight: 700, letterSpacing: 0.5, color: 'var(--text-2)' }}>
+          <div className="between" style={{ flexWrap: 'wrap', gap: '6px 10px', textTransform: 'uppercase', fontSize: 12, fontWeight: 700, letterSpacing: 0.5, color: 'var(--text-2)' }}>
             <span>{t('dash_trend')}</span>
             <span className="chip idg" style={{ textTransform: 'none', fontWeight: 600 }}>
               <span dir="ltr">{fmt(pnl.total_expenses)}</span> {t('dash_spent')}
@@ -829,14 +727,14 @@ function NetPosition({ pnl, expenses }) {
           <div style={{ flex: 1, minHeight: 60, position: 'relative' }}>
             <Sparkline data={spendingSparkData.length ? spendingSparkData : [0]} color="var(--rose)" height={70} />
           </div>
-          <div className="between muted-2" style={{ fontSize: 11, fontWeight: 500 }}>
+          <div className="between muted-2" style={{ fontSize: 12, fontWeight: 500 }}>
             <span>{startStr}</span>
             <span>{endStr}</span>
           </div>
         </div>
 
       </div>
-      <style>{`@media (max-width: 760px){ .np-grid { grid-template-columns: 1fr !important; gap: 32px !important; } }`}</style>
+      <style>{`@media (max-width: 760px){ .np-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 32px !important; } }`}</style>
     </div>
   );
 }
@@ -861,7 +759,7 @@ function IncomeCard({ income }) {
           <span className="mono tnum" style={{ fontWeight: 600 }}>{fmt(income.fixed_total)}</span>
         </div>
         {income.fixed.map((f, i) => (
-          <div key={i} className="between" style={{ paddingLeft: 16 }}>
+          <div key={i} className="between" style={{ paddingInlineStart: 16 }}>
             <span className="muted" style={{ fontSize: 13 }}>{f.source}</span>
             <span className="mono tnum muted" style={{ fontSize: 13 }}>{fmt(f.amount)}</span>
           </div>
@@ -880,7 +778,7 @@ function IncomeCard({ income }) {
               <span className="mono tnum" style={{ fontWeight: 600 }}>{fmt(income.variable_total)}</span>
             </div>
             {income.variable.map((v, i) => (
-              <div key={i} className="between" style={{ paddingLeft: 16 }}>
+              <div key={i} className="between" style={{ paddingInlineStart: 16 }}>
                 <span className="muted" style={{ fontSize: 13 }}>{v.source}</span>
                 <span className="mono tnum muted" style={{ fontSize: 13 }}>{fmt(v.amount)}</span>
               </div>
@@ -922,18 +820,18 @@ function GoalModal({ open, goal, onClose, onSave }) {
           <button type="button" className="btn ghost icon" onClick={onClose}><Icon name="x" size={16} /></button>
         </div>
         <div className="field">
-          <label>{t('dash_goal_name')}</label>
-          <input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t('dash_goal_eg')} />
+          <label htmlFor="dash-dash-goal-name">{t('dash_goal_name')}</label>
+          <input id="dash-dash-goal-name" className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t('dash_goal_eg')} />
         </div>
         <div className="grid grid-2" style={{ gap: 12 }}>
           <div className="field">
-            <label>{t('dash_target_amt')}</label>
-            <input className="input mono" type="number" step="100" value={target}
+            <label htmlFor="dash-dash-target-amt">{t('dash_target_amt')}</label>
+            <input id="dash-dash-target-amt" className="input mono" type="number" step="100" value={target}
               onChange={(e) => setTarget(e.target.value)} placeholder="10000" />
           </div>
           <div className="field">
-            <label>{t('dash_mo_alloc')}</label>
-            <input className="input mono" type="number" step="50" value={alloc}
+            <label htmlFor="dash-dash-mo-alloc">{t('dash_mo_alloc')}</label>
+            <input id="dash-dash-mo-alloc" className="input mono" type="number" step="50" value={alloc}
               onChange={(e) => setAlloc(e.target.value)} placeholder="0" />
           </div>
         </div>
@@ -1052,11 +950,12 @@ export default function Dashboard() {
   const handleContribute = async (goalId, amount) => {
     try {
       await api.post(`/savings/${goalId}/deposit`, { amount });
-      setToast(`Contributed ₪${amount.toLocaleString()} to goal`);
+      const goal = goals.find(g => g.goal_id === goalId);
+      setToast(t('dash_toast_contributed').replace('{amount}', fmt(amount)).replace('{name}', goal?.name || ''));
       load();
     } catch (err) {
       console.error('Contribution failed:', err);
-      setToast('Failed to contribute — please try again');
+      setToast(errorToast(t('dash_toast_contribute_err')));
     }
   };
 
@@ -1066,7 +965,7 @@ export default function Dashboard() {
       load();
     } catch (err) {
       console.error('Subscription update failed:', err);
-      setToast('Failed to update subscription — please try again');
+      setToast(errorToast(t('dash_toast_sub_err')));
     }
   };
 
@@ -1074,15 +973,15 @@ export default function Dashboard() {
     try {
       if (data.goal_id) {
         await api.put(`/savings/${data.goal_id}`, data);
-        setToast(`Updated "${data.name}"`);
+        setToast(t('dash_toast_goal_saved').replace('{name}', data.name));
       } else {
         await api.post('/savings', data);
-        setToast(`Created "${data.name}"`);
+        setToast(t('dash_toast_goal_created').replace('{name}', data.name));
       }
       load();
     } catch (err) {
       console.error('Goal save failed:', err);
-      setToast('Failed to save goal — please try again');
+      setToast(errorToast(t('dash_toast_goal_err')));
     }
   };
 
@@ -1092,8 +991,8 @@ export default function Dashboard() {
   // an anchor of 10 there are still 19 days of money left on the 30th, not 1.
   const isCurrentMonth = currentCycle(settings) === month;
   const selCycle = resolveCycle(month, settings);
-  const daysLeft = isCurrentMonth ? selCycle.days - dayIndexIn(selCycle, today) : null;
-  const cycleRange = cycleRangeLabel(month, settings, lang);
+  // The P&L response's own count, so the header and the safe-to-spend line can never disagree.
+  const daysLeft = isCurrentMonth ? (pnl?.days_left ?? selCycle.days - dayIndexIn(selCycle, today)) : null;
 
   // Checked before the skeletons: a failed load that still had no data to fall back on
   // would otherwise show placeholder shimmer forever, which reads as "loading" rather
@@ -1101,15 +1000,9 @@ export default function Dashboard() {
   if (error && !pnl) {
     return (
       <div className="view-enter" style={{ padding: '20px 0' }}>
-        <div className="card card-pad-lg" style={{ textAlign: 'center', padding: '48px 24px' }}>
-          <Icon name="wifi-off" size={32} color="var(--text-3)" />
-          <div style={{ marginTop: 14, fontSize: 15, fontWeight: 600, color: 'var(--text-1)' }}>
-            {t('dash_err_title')}
-          </div>
-          <div className="muted" style={{ marginTop: 6, fontSize: 13 }}>{t(error)}</div>
-          <button className="btn primary" style={{ marginTop: 20 }} onClick={load}>
-            <Icon name="refresh-cw" size={14} /> {t('dash_retry')}
-          </button>
+        <div className="card">
+          <EmptyState tone="error" icon="wifi-off" title={t('dash_err_title')} body={t(error)}
+            action={<button className="btn primary" onClick={load}><Icon name="refresh-cw" size={14} /> {t('dash_retry')}</button>} />
         </div>
       </div>
     );
@@ -1167,6 +1060,13 @@ export default function Dashboard() {
     );
   }
 
+  // The Dashboard shows only categories with a budget, the closest to (or past) their limit
+  // first. Every category, budgeted or not, is one tap away on Categories.
+  const isBudgeted = (b) => !b.no_budget && b.effective_limit > 0;
+  const budgetedByRisk = budgets.filter(isBudgeted)
+    .sort((a, b) => pct(b.spent, b.effective_limit) - pct(a.spent, a.effective_limit));
+  const unbudgetedCount = budgets.length - budgetedByRisk.length;
+
   return (
     <div className="view-enter" style={{ opacity: loading ? 0.6 : 1, transition: 'opacity 150ms ease' }}>
       {/* A refresh that failed while earlier figures are still on screen. Keeping the old
@@ -1194,45 +1094,38 @@ export default function Dashboard() {
           be inferred from a month name that no longer means the calendar month.
           cycleRangeLabel returns null on the default anchor, where there is nothing to
           disambiguate. */}
-      <div className="seg" style={{ marginBottom: cycleRange ? 6 : 20 }}>
-        {recentMonths.map(rm => (
-          <button
-            key={rm.iso}
-            className={month === rm.iso ? 'on' : ''}
-            onClick={() => setMonth(rm.iso)}
-          >
-            {rm.label}
-          </button>
-        ))}
+      <div style={{ marginBottom: 20 }}>
+        <PeriodPicker options={recentMonths} value={month} onChange={setMonth} />
       </div>
-      {cycleRange && (
-        <div className="muted" style={{ fontSize: 12, marginBottom: 20 }}>{cycleRange}</div>
-      )}
 
       <NetPosition pnl={pnl} expenses={expenses} />
 
-      {budgets.length > 0 && (
+      {budgetedByRisk.length > 0 && (
         <section style={{ marginBottom: 22 }}>
           <div className="between" style={{ marginBottom: 12 }}>
-            <h3 className="h2">Category Budgets</h3>
+            <h3 className="h2">{t('dash_cat_budgets')}</h3>
             <div className="row" style={{ gap: 12 }}>
               <span className="legend">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, direction: 'ltr' }}><span className="dot" style={{ background: 'var(--emerald)' }} /> &lt; 50%</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, direction: 'ltr' }}><span className="dot" style={{ background: 'var(--amber)' }} /> 50–80%</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, direction: 'ltr' }}><span className="dot" style={{ background: 'var(--rose)' }} /> &gt; 80%</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span className="dot" style={{ background: 'var(--emerald)' }} /> {t('budget_legend_ok')}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span className="dot" style={{ background: 'var(--amber)' }} /> {t('budget_legend_warn')}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span className="dot" style={{ background: 'var(--rose)' }} /> {t('budget_legend_over')}</div>
               </span>
             </div>
           </div>
           <div className="grid grid-4">
-            {budgets.map((b, i) => (
+            {budgetedByRisk.slice(0, 8).map((b) => (
               <CategoryCard
                 key={b.budget_id ?? b.category}
                 budget={b}
-                color={catColor(i)}
+                color={catColor(b.category)}
                 icon={catIcon(b.category)}
-                onOpen={() => setOpenBudget({ budget: b, color: catColor(i), icon: catIcon(b.category) })}
+                onOpen={() => setOpenBudget({ budget: b, color: catColor(b.category), icon: catIcon(b.category) })}
               />
             ))}
+          </div>
+          <div className="budget-foot">
+            {unbudgetedCount > 0 && <span className="muted">{t('dash_unbudgeted_n').replace('{n}', unbudgetedCount)}</span>}
+            <Link to="/categories" className="link-more">{t('dash_all_categories')} <Icon name="chevron-right" size={14} /></Link>
           </div>
         </section>
       )}

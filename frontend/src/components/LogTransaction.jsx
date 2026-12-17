@@ -1,195 +1,251 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import api from '../api/client';
 import Icon from './ui/Icon';
 import BottomSheet from './ui/BottomSheet';
+import { useI18n } from '../context/I18nContext';
+import { catIcon } from '../lib/categories';
+import { useSettings } from '../context/SettingsContext';
+import { currentCycle, addMonths } from '../lib/cycle';
 
-const CAT_ICONS = {
-  food: 'utensils-crossed', groceries: 'utensils-crossed', restaurant: 'wine',
-  transport: 'car', transit: 'car', home: 'house', housing: 'house',
-  utilities: 'zap', leisure: 'wine', entertainment: 'tv',
-  health: 'heart-pulse', medical: 'heart-pulse', shopping: 'shopping-bag',
-  kids: 'baby', misc: 'package', other: 'package',
-  clothing: 'shirt', education: 'graduation-cap', travel: 'plane',
-  gym: 'dumbbell', sports: 'dumbbell', pets: 'paw-print',
-};
+const TOP_CATS = 6;
 
-function catIcon(name) {
-  const key = name?.toLowerCase().replace(/[^a-z]/g, '');
-  for (const [k, v] of Object.entries(CAT_ICONS)) {
-    if (key?.includes(k)) return v;
-  }
-  return 'tag';
+// Local calendar day as YYYY-MM-DD (toISOString would give the UTC day, a day early in Israel
+// before 03:00).
+function isoDay(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function daysAgo(n) { const d = new Date(); d.setDate(d.getDate() - n); return isoDay(d); }
+
+// Digits and one decimal separator; a comma is accepted and read as a point, since Hebrew
+// and many European keyboards offer only the comma on the decimal pad.
+function cleanAmount(raw) {
+  const s = raw.replace(',', '.').replace(/[^\d.]/g, '');
+  const [whole, ...rest] = s.split('.');
+  return rest.length ? `${whole}.${rest.join('').slice(0, 2)}` : whole;
 }
 
-const CAT_COLORS = [
-  '#f59e0b','#60a5fa','#a78bfa','#f472b6','#34d399','#fb7185',
-  '#22d3ee','#94a3b8','#facc15','#818cf8','#4ade80','#f97316',
-];
-
 export default function LogTransaction({ open, onClose, onSaved }) {
+  const { t, lang } = useI18n();
+  const { settings } = useSettings();
   const [tab, setTab] = useState('expense');
+  const [day, setDay] = useState(daysAgo(0));
+  const [usage, setUsage] = useState({});
+  const [showAllCats, setShowAllCats] = useState(false);
   const [amount, setAmount] = useState('');
-  const [editingAmount, setEditingAmount] = useState(false);
   const [description, setDescription] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [categories, setCategories] = useState([]);
+  const [catsFailed, setCatsFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const amountRef = useRef(null);
+  const [triedSave, setTriedSave] = useState(false);
+
+  const loadCategories = useCallback(() => {
+    setCatsFailed(false);
+    api.get('/categories')
+      .then(r => setCategories(r.data))
+      .catch(() => setCatsFailed(true));
+  }, []);
+
+  // Rank categories by how often they were used this cycle and last, so the six chips on
+  // show are the ones this person actually picks. Best effort: without it the order is
+  // alphabetical and "More" still reaches everything.
+  useEffect(() => {
+    if (!open) return;
+    const cur = currentCycle(settings);
+    Promise.all([cur, addMonths(cur, -1)].map(m => api.get(`/expenses?month=${m}`).then(r => r.data).catch(() => [])))
+      .then(lists => {
+        const n = {};
+        for (const e of lists.flat()) if (e.category_id) n[e.category_id] = (n[e.category_id] || 0) + 1;
+        setUsage(n);
+      });
+  }, [open, settings]);
 
   useEffect(() => {
     if (open) {
+      setDay(daysAgo(0));
+      setShowAllCats(false);
       setTab('expense');
       setAmount('');
       setDescription('');
       setCategoryId('');
       setError('');
-      setEditingAmount(false);
-      api.get('/categories').then(r => setCategories(r.data)).catch(() => {});
+      setTriedSave(false);
+      loadCategories();
     }
-  }, [open]);
+  }, [open, loadCategories]);
 
-  useEffect(() => {
-    if (editingAmount && amountRef.current) amountRef.current.focus();
-  }, [editingAmount]);
+  const ranked = [...categories].sort((a, b) =>
+    (usage[b.category_id] || 0) - (usage[a.category_id] || 0)
+    || (t(a.name) || a.name).localeCompare(t(b.name) || b.name, lang));
+  // The picked category always stays visible, even when it is not in the top six.
+  const visibleCats = showAllCats ? ranked : ranked.filter((c, i) => i < TOP_CATS || String(c.category_id) === categoryId);
+  const hiddenCount = ranked.length - visibleCats.length;
 
-  async function handleSave() {
-    const amt = parseFloat(amount);
-    if (!amt || amt <= 0) { setError('Enter a valid amount.'); return; }
+  const amt = parseFloat(amount);
+  const valid = amt > 0;
+
+  async function handleSave(e) {
+    e.preventDefault();
+    setTriedSave(true);
+    if (!valid) return;
     setSaving(true);
     setError('');
     try {
+      let id;
       if (tab === 'expense') {
-        await api.post('/expenses', {
+        ({ data: { expense_id: id } } = await api.post('/expenses', {
           amount: amt,
           currency: 'ILS',
           description: description.trim() || undefined,
           category_id: categoryId || undefined,
           source: 'web',
-        });
+          date: day,
+        }));
       } else {
-        await api.post('/income', {
+        // income.month records which month's income this is; the backend maps it onto the
+        // financial cycle through salary_day (see incomeMonthOf), so the literal month is right.
+        ({ data: { income_id: id } } = await api.post('/income', {
           amount: amt,
           currency: 'ILS',
-          source: description.trim() || 'Income',
+          source: description.trim() || t('log_income'),
           type: 'variable',
-          month: new Date().getFullYear() + '-' + String(new Date().getMonth() + 1).padStart(2, '0'),
-        });
+          month: day.slice(0, 7),
+        }));
       }
-      onSaved?.();
+      // Layout confirms the save with an Undo, so a mistyped amount is one tap from gone.
+      onSaved?.({ kind: tab, id, amount: amt });
       onClose();
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to save.');
+      setError(err.response?.data?.error || t('log_err_save'));
     } finally {
       setSaving(false);
     }
   }
 
-  const displayAmount = amount ? `₪${parseFloat(amount).toLocaleString('en-US', { maximumFractionDigits: 2 })}` : '₪0';
-
   return (
-    <BottomSheet open={open} onClose={onClose}>
-      <div style={{ padding: '20px 20px 8px', borderBottom: '1px solid var(--line)' }}>
-        <div className="between">
-          <span style={{ fontWeight: 700, fontSize: 17 }}>Log a transaction</span>
-          <button className="btn ghost icon" onClick={onClose}><Icon name="x" size={18} /></button>
+    <BottomSheet open={open} onClose={onClose} label={t('log_title')}>
+      <form onSubmit={handleSave} noValidate>
+        <div className="log-head">
+          <div className="between">
+            <h2 className="log-title">{t('log_title')}</h2>
+            <button type="button" className="btn ghost icon" onClick={onClose} aria-label={t('common_close')}>
+              <Icon name="x" size={18} />
+            </button>
+          </div>
+          <div className="seg log-seg" role="radiogroup" aria-label={t('log_title')}>
+            {['expense', 'income'].map(k => (
+              <button key={k} type="button" role="radio" aria-checked={tab === k}
+                className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+                {t(k === 'expense' ? 'log_expense' : 'log_income')}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="seg" style={{ marginTop: 16, width: '100%' }}>
-          <button className={tab === 'expense' ? 'on' : ''} onClick={() => setTab('expense')}
-            style={{ flex: 1, height: 36, fontSize: 14 }}>
-            <Icon name="arrow-up" size={13} /> Expense
-          </button>
-          <button className={tab === 'income' ? 'on' : ''} onClick={() => setTab('income')}
-            style={{ flex: 1, height: 36, fontSize: 14 }}>
-            <Icon name="arrow-down" size={13} /> Income
-          </button>
-        </div>
-      </div>
 
-      <div style={{ padding: '24px 20px 0' }}>
-        <div style={{ textAlign: 'center', marginBottom: 24 }}
-             onClick={() => setEditingAmount(true)}>
-          {editingAmount ? (
+        <div className="log-body">
+          <label className="log-amount" htmlFor="log-amount">
+            <span className="sr-only">{t('log_amount')}</span>
+            <span className="log-amount-ccy" aria-hidden="true">{tab === 'expense' ? '−' : '+'}₪</span>
             <input
-              ref={amountRef}
-              type="number"
-              min="0"
-              step="0.01"
+              id="log-amount"
+              data-autofocus
+              className="log-amount-input mono"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="0"
+              dir="ltr"
               value={amount}
-              onChange={e => setAmount(e.target.value)}
-              onBlur={() => setEditingAmount(false)}
-              style={{
-                fontSize: 48, fontWeight: 700, letterSpacing: -2, textAlign: 'center',
-                background: 'transparent', border: 'none', outline: 'none',
-                color: 'var(--text-0)', width: '100%',
-                fontFamily: 'JetBrains Mono, monospace',
-              }}
+              aria-invalid={triedSave && !valid ? 'true' : undefined}
+              aria-describedby={triedSave && !valid ? 'log-amount-hint' : undefined}
+              onChange={e => setAmount(cleanAmount(e.target.value))}
             />
-          ) : (
-            <>
-              <div style={{
-                fontSize: 48, fontWeight: 700, letterSpacing: -2,
-                color: tab === 'expense' ? 'var(--text-0)' : 'var(--emerald)',
-                fontFamily: 'JetBrains Mono, monospace', cursor: 'text',
-              }}>
-                {tab === 'expense' ? '−' : '+'}{displayAmount}
-              </div>
-              <div className="muted-2" style={{ fontSize: 12, marginTop: 4 }}>tap to edit</div>
-            </>
+          </label>
+          {triedSave && !valid && (
+            <p id="log-amount-hint" className="log-hint">{t('log_need_amount')}</p>
           )}
-        </div>
 
-        <div className="field" style={{ marginBottom: 16 }}>
-          <label>Description</label>
-          <input className="input" style={{ height: 44 }}
-            placeholder={tab === 'expense' ? 'e.g. Shufersal — weekly run' : 'e.g. Salary, Freelance'}
-            value={description}
-            onChange={e => setDescription(e.target.value)}
-          />
-        </div>
-
-        {tab === 'expense' && categories.length > 0 && (
-          <div style={{ marginBottom: 16 }}>
-            <div className="meta-label" style={{ marginBottom: 8 }}>Category</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              {categories.map((c, i) => (
-                <button
-                  key={c.category_id}
-                  onClick={() => setCategoryId(categoryId === String(c.category_id) ? '' : String(c.category_id))}
-                  style={{
-                    display: 'inline-flex', alignItems: 'center', gap: 6,
-                    height: 36, padding: '0 12px', borderRadius: 999,
-                    background: categoryId === String(c.category_id) ? CAT_COLORS[i % CAT_COLORS.length] + '33' : 'var(--hover-bg-2)',
-                    border: `1.5px solid ${categoryId === String(c.category_id) ? CAT_COLORS[i % CAT_COLORS.length] : 'var(--line-2)'}`,
-                    color: categoryId === String(c.category_id) ? CAT_COLORS[i % CAT_COLORS.length] : 'var(--text-1)',
-                    font: '500 13px Inter, sans-serif', cursor: 'pointer',
-                    transition: 'all .15s',
-                  }}
-                >
-                  <Icon name={catIcon(c.name)} size={13} />
-                  {c.name}
+          <fieldset className="log-date">
+            <legend className="field-label">{t('log_date')}</legend>
+            <div className="log-chips">
+              {[0, 1].map(n => (
+                <button key={n} type="button" className={`log-chip ${day === daysAgo(n) ? 'on' : ''}`}
+                  aria-pressed={day === daysAgo(n)} onClick={() => setDay(daysAgo(n))}>
+                  {t(n === 0 ? 'log_today' : 'log_yesterday')}
                 </button>
               ))}
+              <label className={`log-chip log-date-pick ${day < daysAgo(1) ? 'on' : ''}`}>
+                <Icon name="calendar" size={14} />
+                <span className="sr-only">{t('log_other_day')}</span>
+                <input type="date" value={day} max={daysAgo(0)} min={daysAgo(366)}
+                  onChange={e => e.target.value && setDay(e.target.value)} />
+              </label>
             </div>
+          </fieldset>
+
+          <div className="field" style={{ marginBottom: 16 }}>
+            <label htmlFor="log-desc">{t('log_desc')}</label>
+            <input id="log-desc" className="input" style={{ height: 44 }}
+              placeholder={t(tab === 'expense' ? 'log_desc_ph_exp' : 'log_desc_ph_inc')}
+              value={description}
+              onChange={e => setDescription(e.target.value)}
+            />
           </div>
-        )}
 
-        {error && (
-          <div style={{ color: 'var(--rose)', fontSize: 13, marginBottom: 12 }}>{error}</div>
-        )}
-      </div>
+          {tab === 'expense' && (
+            <fieldset className="log-cats">
+              <legend className="field-label">{t('log_category')}</legend>
+              {catsFailed ? (
+                <div className="log-cats-err" role="alert">
+                  <span>{t('log_cats_err')}</span>
+                  <button type="button" className="btn" onClick={loadCategories}>
+                    <Icon name="refresh-cw" size={14} /> {t('common_retry')}
+                  </button>
+                </div>
+              ) : (
+                <div className="log-chips">
+                  {visibleCats.map(c => {
+                    const on = categoryId === String(c.category_id);
+                    return (
+                      <button
+                        key={c.category_id}
+                        type="button"
+                        aria-pressed={on}
+                        className={`log-chip ${on ? 'on' : ''}`}
+                        onClick={() => setCategoryId(on ? '' : String(c.category_id))}
+                      >
+                        <Icon name={catIcon(c.name)} size={14} />
+                        {t(c.name) || c.name}
+                      </button>
+                    );
+                  })}
+                  {hiddenCount > 0 && (
+                    <button type="button" className="log-chip log-chip-more" onClick={() => setShowAllCats(true)}>
+                      {t('log_more_cats').replace('{n}', hiddenCount)}
+                    </button>
+                  )}
+                </div>
+              )}
+            </fieldset>
+          )}
 
-      <div style={{ padding: '8px 20px 28px' }}>
-        <button
-          className="btn primary"
-          style={{ width: '100%', height: 52, fontSize: 16, borderRadius: 14, justifyContent: 'center' }}
-          disabled={saving}
-          onClick={handleSave}
-        >
-          <Icon name="check" size={16} />
-          {saving ? 'Saving…' : 'Save transaction'}
-        </button>
-      </div>
+          {error && <p className="log-hint" role="alert">{error}</p>}
+        </div>
+
+        <div className="log-foot">
+          <button
+            type="submit"
+            className="btn primary log-save"
+            disabled={saving}
+            aria-disabled={!valid || undefined}
+            data-invalid={!valid || undefined}
+          >
+            <Icon name="check" size={16} />
+            {saving ? t('common_saving') : t('log_save')}
+          </button>
+        </div>
+      </form>
     </BottomSheet>
   );
 }

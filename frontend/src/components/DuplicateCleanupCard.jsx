@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { useI18n } from '../context/I18nContext';
 import Icon from './ui/Icon';
 import Toast from './ui/Toast';
+import { errorToast } from './ui/toastTone';
 import api from '../api/client';
+import { money } from '../lib/money';
 
 /**
  * Duplicate cleanup.
@@ -22,7 +24,7 @@ import api from '../api/client';
  *     stays hidden until then rather than showing an empty state in everyone's Settings.
  */
 
-const fmt = (n) => `₪${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fmt = (n) => money(n, 2);
 const shortDate = (d) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
 /** One hand-logged row beside the imported transaction that now covers it. */
@@ -67,7 +69,7 @@ function PairRow({ row, checked, onToggle, t }) {
             {row.match.description}
           </span>
           {row.match.account && (
-            <span className="muted-2" style={{ fontSize: 11, opacity: 0.7, flexShrink: 0 }}>·{row.match.account}</span>
+            <span className="muted-2" style={{ fontSize: 12, opacity: 0.7, flexShrink: 0 }}>·{row.match.account}</span>
           )}
         </div>
       </div>
@@ -85,7 +87,7 @@ function Section({ titleKey, data, selected, toggle, toggleAll, t }) {
         <span style={{ fontWeight: 600, fontSize: 12.5 }}>
           {t(titleKey)} <span className="muted-2">({data.matched_count})</span>
         </span>
-        <button className="btn ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => toggleAll(!allOn)}>
+        <button className="btn ghost" style={{ height: 24, fontSize: 12 }} onClick={() => toggleAll(!allOn)}>
           {allOn ? t('cleanup_deselect_all') : t('cleanup_select_all')}
         </button>
       </div>
@@ -103,7 +105,7 @@ function Stat({ value, label, tone }) {
       <span dir="ltr" style={{ fontSize: 19, fontWeight: 600, color: tone || 'var(--text-1)', lineHeight: 1.2 }}>
         {value}
       </span>
-      <span className="muted-2" style={{ fontSize: 11.5 }}>{label}</span>
+      <span className="muted-2" style={{ fontSize: 12 }}>{label}</span>
     </div>
   );
 }
@@ -132,7 +134,7 @@ export default function DuplicateCleanupCard() {
         setSelExp(new Set(dupes.data.expenses.matched.map((r) => r.id)));
         setSelInc(new Set(dupes.data.income.matched.map((r) => r.id)));
       })
-      .catch(() => setToast(t('cleanup_err_scan')))
+      .catch(() => setToast(errorToast(t('cleanup_err_scan'))))
       .finally(() => setBusy(false));
   }, [t]);
 
@@ -162,7 +164,7 @@ export default function DuplicateCleanupCard() {
       );
       await load();
     } catch (err) {
-      setToast(err.response?.data?.error || t('cleanup_err_remove'));
+      setToast(errorToast(err.response?.data?.error || t('cleanup_err_remove')));
     } finally {
       setBusy(false);
     }
@@ -176,7 +178,7 @@ export default function DuplicateCleanupCard() {
       setLastBatch(null);
       await load();
     } catch {
-      setToast(t('cleanup_err_restore'));
+      setToast(errorToast(t('cleanup_err_restore')));
     } finally {
       setBusy(false);
     }
@@ -245,14 +247,14 @@ export default function DuplicateCleanupCard() {
               </button>
               {showKept && (
                 <div className="stack" style={{ gap: 3, marginTop: 6, paddingInlineStart: 18 }}>
-                  <span className="muted-2" style={{ fontSize: 11.5 }}>{t('cleanup_kept_hint')}</span>
+                  <span className="muted-2" style={{ fontSize: 12 }}>{t('cleanup_kept_hint')}</span>
                   {keptRows.map((r) => (
-                    <span key={`${r.id}-${r.amount}`} className="muted-2" style={{ fontSize: 11.5 }}>
+                    <span key={`${r.id}-${r.amount}`} className="muted-2" style={{ fontSize: 12 }}>
                       • {shortDate(r.date)} <span dir="ltr">{fmt(r.amount)}</span> — {r.description || t('cleanup_no_description')}
                     </span>
                   ))}
                   {keptCount > keptRows.length && (
-                    <span className="muted-2" style={{ fontSize: 11.5 }}>
+                    <span className="muted-2" style={{ fontSize: 12 }}>
                       {t('cleanup_kept_more').replace('{count}', keptCount - keptRows.length)}
                     </span>
                   )}

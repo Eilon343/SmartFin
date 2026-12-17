@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { useTheme } from '../context/ThemeContext';
 import { useI18n } from '../context/I18nContext';
 import Icon from './ui/Icon';
 import Drawer from './ui/Drawer';
@@ -12,68 +11,39 @@ import { shouldShowWhatsNew, markWhatsNewSeen } from '../lib/whatsNew';
 import { upgradeNotice, dismissUpgradeNotice } from '../lib/appUpdate';
 import Toast from './ui/Toast';
 import api from '../api/client';
+import BrandMark from './ui/BrandMark';
+import { errorToast } from './ui/toastTone';
+import { money } from '../lib/money';
 
-const NAV = [
-  { id: 'dashboard',     nameKey: 'nav_dashboard',     icon: 'layout-dashboard', path: '/' },
-  { id: 'categories',    nameKey: 'nav_categories',    icon: 'grid-2x2',         path: '/categories' },
-  { id: 'subscriptions', nameKey: 'nav_subscriptions', icon: 'repeat',           path: '/subscriptions' },
-  { id: 'savings',       nameKey: 'nav_savings',       icon: 'piggy-bank',       path: '/savings' },
-  { id: 'income',        nameKey: 'nav_income',        icon: 'trending-up',      path: '/income' },
-  { id: 'loans',         nameKey: 'nav_loans',         icon: 'landmark',         path: '/loans' },
-  { id: 'expenses',      nameKey: 'nav_expenses',      icon: 'receipt',          path: '/expenses' },
-  { id: 'insights',      nameKey: 'nav_insights',      icon: 'sparkles',         path: '/insights' },
-  { id: 'settings',      nameKey: 'nav_settings',      icon: 'settings',         path: '/settings' },
+// The sidebar groups pages by what people come to do. Same order in the phone's More sheet.
+const NAV_GROUPS = [
+  { key: 'nav_group_overview', items: [
+    { id: 'dashboard',     nameKey: 'nav_dashboard',     icon: 'layout-dashboard', path: '/' },
+    { id: 'insights',      nameKey: 'nav_insights',      icon: 'chart-column',     path: '/insights' },
+  ] },
+  { key: 'nav_group_money', items: [
+    { id: 'expenses',      nameKey: 'nav_expenses',      icon: 'receipt',          path: '/expenses' },
+    { id: 'income',        nameKey: 'nav_income',        icon: 'trending-up',      path: '/income' },
+    { id: 'categories',    nameKey: 'nav_categories',    icon: 'grid-2x2',         path: '/categories' },
+    { id: 'subscriptions', nameKey: 'nav_subscriptions', icon: 'repeat',           path: '/subscriptions' },
+  ] },
+  { key: 'nav_group_plan', items: [
+    { id: 'savings',       nameKey: 'nav_savings',       icon: 'piggy-bank',       path: '/savings' },
+    { id: 'loans',         nameKey: 'nav_loans',         icon: 'landmark',         path: '/loans' },
+  ] },
 ];
+const SETTINGS = { id: 'settings', nameKey: 'nav_settings', icon: 'settings', path: '/settings' };
+const NAV = [...NAV_GROUPS.flatMap(g => g.items), SETTINGS];
 
-// Bottom nav shows only 4 primary tabs
-const BOTTOM_NAV = [
-  { id: 'dashboard',     label: 'Home',  icon: 'layout-dashboard', path: '/' },
-  { id: 'categories',    label: 'Cats',  icon: 'grid-2x2',         path: '/categories' },
-  { id: 'subscriptions', label: 'Subs',  icon: 'repeat',           path: '/subscriptions' },
-  { id: 'savings',       label: 'Invest', icon: 'piggy-bank',       path: '/savings' },
+// Phone tab bar: the two screens people open most, logging in the middle, and More for
+// everything else (it opens the same grouped list the sidebar shows).
+const TABS_START = [
+  { id: 'dashboard', nameKey: 'tab_home',     icon: 'layout-dashboard', path: '/' },
+  { id: 'expenses',  nameKey: 'nav_expenses', icon: 'receipt',          path: '/expenses' },
 ];
-
-function ThemeToggle({ compact }) {
-  const { theme, setTheme } = useTheme();
-  const { t } = useI18n();
-  const isDark = theme === 'dark';
-  return (
-    <button
-      onClick={() => setTheme(isDark ? 'light' : 'dark')}
-      title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-      aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-      style={{
-        display: 'inline-flex', alignItems: 'center', gap: compact ? 0 : 8,
-        height: 36, padding: compact ? 0 : '0 12px', width: compact ? 36 : 'auto',
-        justifyContent: 'center', borderRadius: 999,
-        background: 'var(--input-bg)', border: '1px solid var(--line-2)',
-        color: 'var(--text-1)', cursor: 'pointer',
-        font: '500 12.5px Inter, sans-serif',
-        transition: 'background .2s, color .2s',
-      }}>
-      {isDark
-        ? <Icon name="moon" size={16} color="var(--indigo)" />
-        : <Icon name="sun" size={16} color="var(--amber)" />}
-      {!compact && <span>{isDark ? t('settings_theme_btn_dark') : t('settings_theme_btn_light')}</span>}
-    </button>
-  );
-}
-
-function MobileThemeBtn() {
-  const { theme, setTheme } = useTheme();
-  const isDark = theme === 'dark';
-  return (
-    <button
-      className="btn ghost icon"
-      style={{ width: 40, height: 40, background: 'none', border: 'none', boxShadow: 'none' }}
-      onClick={() => setTheme(isDark ? 'light' : 'dark')}
-      title={isDark ? 'Light mode' : 'Dark mode'}
-      aria-label={isDark ? 'Light mode' : 'Dark mode'}
-    >
-      <Icon name={isDark ? 'moon' : 'sun'} size={18} color={isDark ? 'var(--indigo)' : 'var(--amber)'} />
-    </button>
-  );
-}
+const TABS_END = [
+  { id: 'insights',  nameKey: 'nav_insights', icon: 'chart-column',     path: '/insights' },
+];
 
 function useActiveNav() {
   const location = useLocation();
@@ -83,24 +53,45 @@ function useActiveNav() {
   return match?.id || 'dashboard';
 }
 
-function greeting() {
-  const h = new Date().getHours();
-  if (h < 12) return 'Good morning';
-  if (h < 18) return 'Good afternoon';
-  return 'Good evening';
+function NavItem({ item, active, onClick }) {
+  const { t } = useI18n();
+  return (
+    <NavLink to={item.path} end={item.path === '/'} onClick={onClick}
+      className={`nav-item ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined}>
+      <Icon name={item.icon} size={16} />
+      <span>{t(item.nameKey)}</span>
+      <span className="nav-dot" aria-hidden="true" />
+    </NavLink>
+  );
 }
 
+function NavList({ activeNav, onNavigate }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {NAV_GROUPS.map(g => (
+        <div key={g.key} className="nav-group">
+          <div className="nav-group-label">{t(g.key)}</div>
+          {g.items.map(n => <NavItem key={n.id} item={n} active={activeNav === n.id} onClick={onNavigate} />)}
+        </div>
+      ))}
+    </>
+  );
+}
 
 export default function Layout() {
-  const { logout, user, googleProfile } = useAuth();
-  const navigate = useNavigate();
+  const { user } = useAuth();
   const activeNav = useActiveNav();
   const { t } = useI18n();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   // Read straight from storage in the initial state rather than an effect, so the tour
   // never flashes in for someone who has already dismissed it.
-  const [whatsNewOpen, setWhatsNewOpen] = useState(shouldShowWhatsNew);
+  // Decision D: what's new is announced by a banner above the page, not a tour that takes
+  // over the screen. The tour stays one click away from the banner.
+  const [bannerOpen, setBannerOpen] = useState(shouldShowWhatsNew);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const dismissBanner = useCallback(() => { markWhatsNewSeen(); setBannerOpen(false); }, []);
   // null until /api/me answers. Tri-state on purpose: "not yet known" has to be distinct
   // from "not needed", or the what's-new tour flashes up in the gap before the welcome
   // resolves and the new user sees the wrong one first.
@@ -109,7 +100,14 @@ export default function Layout() {
   // idempotent, so StrictMode's double-invoked initialiser cannot swallow it.
   const [upgradedFrom, setUpgradedFrom] = useState(upgradeNotice);
 
-  const displayName = googleProfile?.name || user?.username?.replace(/^@/, '') || 'You';
+  // The tab and window title name the page, so history, tab switchers and screen readers
+  // can tell Expenses from Insights. Every page used to be just "SmartFin".
+  const activeItem = NAV.find(n => n.id === activeNav);
+  const pageTitle = activeItem ? t(activeItem.nameKey) : '';
+  useEffect(() => {
+    document.title = pageTitle ? `${pageTitle} · SmartFin` : 'SmartFin';
+  }, [pageTitle]);
+
   // Comes from the JWT, so it is available in the same render that authentication lands.
   const userId = user?.user_id;
 
@@ -150,200 +148,156 @@ export default function Layout() {
     setShowWelcome(false);
     // Retire the what's-new tour in the same breath — see the render comment below.
     markWhatsNewSeen();
+    setBannerOpen(false);
     setWhatsNewOpen(false);
     // Fire-and-forget: the tour is already closed, and failing to record it only means it
     // appears once more. Blocking the UI on this would be worse than that.
     api.post('/me/onboarded').catch(() => {});
   }, []);
 
-  function handleNavClick(path) {
-    navigate(path);
-    setDrawerOpen(false);
+  // A save from the log sheet is confirmed here, since the sheet itself has closed. Undo
+  // deletes what was just created; the entry is real until then, so every screen shows it.
+  const [logToast, setLogToast] = useState('');
+  function handleSaved(saved) {
+    window.dispatchEvent(new Event('smartfin:reload'));
+    if (!saved?.id) return;
+    const amount = money(saved.amount, Number.isInteger(saved.amount) ? 0 : 2);
+    setLogToast({
+      text: t('log_saved').replace('{amount}', amount),
+      action: {
+        label: t('common_undo'),
+        onClick: async () => {
+          setLogToast('');
+          try {
+            await api.delete(`/${saved.kind === 'income' ? 'income' : 'expenses'}/${saved.id}`);
+            window.dispatchEvent(new Event('smartfin:reload'));
+            setLogToast({ text: t('log_undone'), tone: 'info' });
+          } catch {
+            setLogToast(errorToast(t('log_undo_err')));
+          }
+        },
+      },
+    });
   }
 
-  function handleSaved() {
-    window.dispatchEvent(new Event('smartfin:reload'));
-  }
+  // Pages with their own "Add" button open this same sheet, so there is one way to log.
+  useEffect(() => {
+    const open = () => setLogOpen(true);
+    window.addEventListener('smartfin:log', open);
+    return () => window.removeEventListener('smartfin:log', open);
+  }, []);
 
   return (
     <div className="app">
-      {/* ── Desktop sidebar (unchanged, hidden on mobile) ── */}
+      {/* ── Desktop sidebar ── */}
       <aside className="sidebar">
-        <div style={{ padding: '22px 18px 14px' }}>
-          <div className="row" style={{ gap: 10 }}>
-            <div style={{
-              width: 32, height: 32, borderRadius: 9,
-              background: 'linear-gradient(135deg, var(--emerald-btn), #065f46)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              color: '#ffffff', fontWeight: 800, fontSize: 14,
-            }}>S</div>
-            <div className="stack">
-              <span style={{ fontWeight: 700, fontSize: 14, letterSpacing: '-0.01em' }}>SmartFin</span>
-              <span className="muted-2" style={{ fontSize: 11, letterSpacing: '0.04em', textTransform: 'uppercase' }}>personal finance OS</span>
-            </div>
+        <div className="sidebar-brand">
+          <BrandMark size={32} />
+          <div className="stack">
+            <span className="brand-name">SmartFin</span>
+            <span className="brand-tag">{t('brand_tagline')}</span>
           </div>
         </div>
-
-        <div style={{ padding: '6px 12px', display: 'flex', flexDirection: 'column', gap: 2, flex: 1 }}>
-          <div className="meta-label" style={{ padding: '12px 10px 6px' }}>Navigate</div>
-          {NAV.map(n => (
-            <div
-              key={n.id}
-              className={`nav-item ${activeNav === n.id ? 'active' : ''}`}
-              onClick={() => navigate(n.path)}
-            >
-              <Icon name={n.icon} size={16} />
-              <span>{t(n.nameKey)}</span>
-              <span className="nav-dot" />
-            </div>
-          ))}
+        <div className="sidebar-log-wrap">
+          <button type="button" className="btn primary sidebar-log" onClick={() => setLogOpen(true)}>
+            <Icon name="plus" size={16} /> {t('nav_log')}
+          </button>
         </div>
 
-        <div style={{ padding: 12, borderTop: '1px solid var(--line)' }}>
-          <div className="row" style={{ marginBottom: 10 }}>
-            <ThemeToggle />
-          </div>
-          <div
-            className="between"
-            style={{ padding: '8px 10px', borderRadius: 10, background: 'var(--input-bg)', border: '1px solid var(--line-2)', cursor: 'pointer' }}
-            onClick={logout}
-          >
-            <span className="muted" style={{ fontSize: 12 }}>{t('settings_signout')}</span>
-            <Icon name="log-out" size={13} color="var(--text-3)" />
-          </div>
-          <div style={{ marginTop: 10, textAlign: 'center' }}>
-            <span style={{ fontSize: 11, color: 'var(--text-3)', letterSpacing: '0.03em' }}>
-              v{__APP_VERSION__}
-            </span>
-          </div>
+        <nav className="sidebar-nav" aria-label={t('nav_menu')}>
+          <NavList activeNav={activeNav} />
+        </nav>
+
+        <div className="sidebar-foot">
+          <NavItem item={SETTINGS} active={activeNav === 'settings'} />
+          <div className="app-version">v{__APP_VERSION__}</div>
         </div>
       </aside>
 
       {/* ── Main content ── */}
       <main className="main">
-        {/* Mobile topbar */}
         <div className="topbar-mobile">
-          <div className="row" style={{ gap: 10, alignItems: 'center' }}>
-            {googleProfile?.picture && (
-              <img
-                src={googleProfile.picture}
-                alt=""
-                style={{ width: 36, height: 36, borderRadius: '50%', flexShrink: 0, objectFit: 'cover' }}
-                referrerPolicy="no-referrer"
-              />
-            )}
-            <div className="stack" style={{ gap: 1 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-3)' }}>
-                {greeting()}
-              </span>
-              <span style={{ fontSize: 18, fontWeight: 700, letterSpacing: '-0.01em' }}>
-                {displayName}
-              </span>
-            </div>
-          </div>
-          <div className="row" style={{ gap: 4 }}>
-            <MobileThemeBtn />
-            <button className="btn ghost icon" style={{ width: 40, height: 40, background: 'none', border: 'none', boxShadow: 'none' }} onClick={() => setDrawerOpen(true)} aria-label="Open menu">
-              <Icon name="menu" size={20} color="var(--text-1)" />
-            </button>
-          </div>
+          <BrandMark size={28} />
+          <span className="brand-name">SmartFin</span>
         </div>
 
         <div className="container">
+          {bannerOpen && showWelcome === false && (
+            <section className="news-banner" aria-labelledby="news-title">
+              <Icon name="landmark" size={18} className="news-icon" />
+              <div className="news-text">
+                <h2 id="news-title">{t('whatsnew_intro_title')}</h2>
+                <p>{t('news_banner_body')}</p>
+                <div className="news-actions">
+                  <NavLink to="/settings" className="btn primary" onClick={dismissBanner}>{t('news_banner_setup')}</NavLink>
+                  <button type="button" className="btn ghost" onClick={() => { setWhatsNewOpen(true); dismissBanner(); }}>
+                    {t('news_banner_more')}
+                  </button>
+                </div>
+              </div>
+              <button type="button" className="btn ghost icon row-icon-btn news-close" onClick={dismissBanner} aria-label={t('news_banner_dismiss')}>
+                <Icon name="x" size={16} />
+              </button>
+            </section>
+          )}
           <Outlet />
         </div>
       </main>
 
-      {/* ── Mobile bottom nav (4 tabs) ── */}
-      <nav className="mobile-nav">
-        {BOTTOM_NAV.map(n => (
-          <button
-            key={n.id}
+      {/* ── Phone tab bar ── */}
+      <nav className="mobile-nav" aria-label={t('nav_menu')}>
+        {TABS_START.map(n => (
+          <NavLink key={n.id} to={n.path} end={n.path === '/'}
             className={`mobile-nav-item ${activeNav === n.id ? 'active' : ''}`}
-            onClick={() => navigate(n.path)}
-          >
+            aria-current={activeNav === n.id ? 'page' : undefined}>
             <Icon name={n.icon} size={20} />
-            <span>{n.label}</span>
-          </button>
+            <span>{t(n.nameKey)}</span>
+          </NavLink>
         ))}
+        <button type="button" className="mobile-nav-item mobile-nav-log" onClick={() => setLogOpen(true)}>
+          <span className="mobile-nav-log-btn"><Icon name="plus" size={22} /></span>
+          <span>{t('tab_log')}</span>
+        </button>
+        {TABS_END.map(n => (
+          <NavLink key={n.id} to={n.path}
+            className={`mobile-nav-item ${activeNav === n.id ? 'active' : ''}`}
+            aria-current={activeNav === n.id ? 'page' : undefined}>
+            <Icon name={n.icon} size={20} />
+            <span>{t(n.nameKey)}</span>
+          </NavLink>
+        ))}
+        <button type="button" aria-haspopup="dialog" aria-expanded={drawerOpen}
+          className={`mobile-nav-item ${['dashboard', 'expenses', 'insights'].includes(activeNav) ? '' : 'active'}`}
+          onClick={() => setDrawerOpen(true)}>
+          <Icon name="menu" size={20} />
+          <span>{t('tab_more')}</span>
+        </button>
       </nav>
 
-      {/* ── Mobile FAB ── */}
-      <button className="fab mobile-only" onClick={() => setLogOpen(true)} aria-label="Log transaction">
-        <Icon name="plus" size={22} />
-      </button>
-
-      {/* ── Hamburger drawer (mobile) ── */}
-      <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)}>
-        <div style={{ padding: '16px 16px 0' }}>
-          <div className="between" style={{ marginBottom: 16 }}>
-            <div className="row" style={{ gap: 10 }}>
-              <div style={{
-                width: 28, height: 28, borderRadius: 8,
-                background: 'linear-gradient(135deg, var(--emerald-btn), #065f46)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                color: '#fff', fontWeight: 800, fontSize: 12,
-              }}>S</div>
-              <div className="stack">
-                <span style={{ fontWeight: 700, fontSize: 13 }}>SmartFin</span>
-                <span className="muted-2" style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Personal Finance OS</span>
-              </div>
-            </div>
-            <button className="btn ghost icon" onClick={() => setDrawerOpen(false)} aria-label="Close menu">
-              <Icon name="x" size={16} />
-            </button>
-          </div>
-        </div>
-
-        <div style={{ padding: '0 12px', flex: 1, overflowY: 'auto' }}>
-          <div className="meta-label" style={{ padding: '0 8px 8px' }}>Navigate</div>
-          {NAV.map(n => (
-            <button
-              key={n.id}
-              className={`nav-item ${activeNav === n.id ? 'active' : ''}`}
-              style={{ width: '100%', border: 'none', textAlign: 'left', background: 'transparent', cursor: 'pointer', font: 'inherit' }}
-              onClick={() => handleNavClick(n.path)}
-            >
-              <Icon name={n.icon} size={16} />
-              <span>{t(n.nameKey)}</span>
-              {activeNav === n.id && <span className="nav-dot" />}
-            </button>
-          ))}
-
-          <div className="meta-label" style={{ padding: '20px 8px 8px' }}>Quick</div>
-          <button
-            className="nav-item"
-            style={{ width: '100%', border: 'none', textAlign: 'left', background: 'transparent', cursor: 'pointer', font: 'inherit' }}
-            onClick={() => { setDrawerOpen(false); setLogOpen(true); }}
-          >
-            <Icon name="plus-circle" size={16} />
-            <span>Log a transaction</span>
+      {/* ── More (phone): every page, grouped as in the sidebar ── */}
+      <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} label={t('tab_more')}>
+        <div className="drawer-head">
+          <BrandMark size={28} />
+          <span className="brand-name">SmartFin</span>
+          <button type="button" className="btn ghost icon drawer-close" onClick={() => setDrawerOpen(false)} aria-label={t('common_close')}>
+            <Icon name="x" size={18} />
           </button>
         </div>
-
-        <div style={{ padding: '16px 20px 28px', borderTop: '1px solid var(--line)' }}>
-          <div className="row" style={{ gap: 8, marginBottom: 12 }}>
-            <ThemeToggle />
+        <nav className="drawer-nav" aria-label={t('nav_menu')}>
+          <NavList activeNav={activeNav} onNavigate={() => setDrawerOpen(false)} />
+          <div className="nav-group">
+            <NavItem item={SETTINGS} active={activeNav === 'settings'} onClick={() => setDrawerOpen(false)} />
           </div>
-          <button
-            className="btn"
-            style={{ width: '100%', justifyContent: 'center', color: 'var(--rose)', borderColor: 'var(--rose-soft)' }}
-            onClick={() => { setDrawerOpen(false); logout(); }}
-          >
-            <Icon name="log-out" size={14} /> {t('settings_signout')}
-          </button>
-          <div style={{ marginTop: 12, textAlign: 'center' }}>
-            <span style={{ fontSize: 11, color: 'var(--text-3)', letterSpacing: '0.03em' }}>
-              v{__APP_VERSION__}
-            </span>
-          </div>
-        </div>
+        </nav>
+        <div className="app-version">v{__APP_VERSION__}</div>
       </Drawer>
 
       <Toast
         msg={upgradedFrom ? t('update_toast').replace('{version}', __APP_VERSION__) : ''}
         onDone={() => { dismissUpgradeNotice(); setUpgradedFrom(null); }}
       />
+
+      <Toast msg={logToast} onDone={() => setLogToast('')} />
 
       {/* ── First-run welcome, once per account ── */}
       <WelcomeModal open={showWelcome === true} onFinish={finishWelcome} />
@@ -354,7 +308,7 @@ export default function Layout() {
           covers sync, and following an introduction with "what's new" makes no sense to
           someone for whom all of it is new. */}
       <WhatsNewModal
-        open={whatsNewOpen && showWelcome === false}
+        open={whatsNewOpen}
         onClose={() => setWhatsNewOpen(false)}
       />
 

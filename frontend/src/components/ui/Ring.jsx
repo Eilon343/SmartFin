@@ -11,7 +11,7 @@ export default function Ring({ value, max, color = '#6366f1', size = 84, stroke 
           stroke={color} strokeWidth={stroke} fill="none"
           strokeLinecap="round"
           strokeDasharray={`${c * p} ${c}`}
-          style={{ transition: 'stroke-dasharray .8s cubic-bezier(.2,.8,.2,1)' }}
+          style={{ transition: 'stroke-dasharray .4s ease-out' }}
         />
       </svg>
       <div className="ring-label">{label ?? `${Math.round(p * 100)}%`}</div>

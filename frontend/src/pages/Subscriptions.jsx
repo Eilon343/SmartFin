@@ -5,15 +5,9 @@ import Icon from '../components/ui/Icon';
 import PageHeader from '../components/ui/PageHeader';
 import Modal from '../components/ui/Modal';
 import Sk from '../components/ui/Skeleton';
+import EmptyState from '../components/ui/EmptyState';
+import { money as fmt } from '../lib/money';
 
-function fmt(n, dp = 0) {
-  return `\u200E₪${Number(n).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}\u200E`;
-}
-
-function ordinal(d) {
-  const s = ['th', 'st', 'nd', 'rd'], v = d % 100;
-  return d + (s[(v - 20) % 10] || s[v] || s[0]);
-}
 
 const SUB_ICONS_MAP = {
   spotify: 'music-2', apple: 'apple', netflix: 'clapperboard', youtube: 'youtube',
@@ -44,6 +38,7 @@ export default function Subscriptions() {
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const [error, setError] = useState('');
   const [installments, setInstallments] = useState({ plans: [], summary: null });
 
@@ -110,7 +105,7 @@ export default function Subscriptions() {
       closeModal();
       reload();
     } catch (err) {
-      setError(err.response?.data?.error || t('exp_err_load'));
+      setError(err.response?.data?.error || t('sub_err_save'));
     } finally {
       setSaving(false);
     }
@@ -144,7 +139,7 @@ export default function Subscriptions() {
       setDeleteTarget(null);
       reload();
     } catch {
-      // ignore
+      setDeleteError(t('sub_err_delete'));
     } finally {
       setDeleting(false);
     }
@@ -153,18 +148,29 @@ export default function Subscriptions() {
   const activeSubs = subs.filter(s => !s.paused);
   const monthlyTotal = activeSubs.reduce((s, x) => s + x.amount, 0);
   const annualized = monthlyTotal * 12;
-  const sorted = [...subs].sort((a, b) => a.day_of_month - b.day_of_month);
+  const locale = lang === 'he' ? 'he-IL' : 'en-US';
 
+  // The next charge of each active subscription. A billing day past the end of a short
+  // month falls on that month's last day, as card issuers do.
   const now = new Date();
-  const today = now.getDate();
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const monthName = now.toLocaleString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'long' });
-
-  const dayMap = {};
-  for (const s of activeSubs) {
-    dayMap[s.day_of_month] = (dayMap[s.day_of_month] || 0) + s.amount;
-  }
-  const maxAmt = Math.max(...Object.values(dayMap), 1);
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const chargeIn = (y, m, day) => new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
+  const nextCharge = (day) => {
+    const d = chargeIn(now.getFullYear(), now.getMonth(), day);
+    return d < startOfToday ? chargeIn(now.getFullYear(), now.getMonth() + 1, day) : d;
+  };
+  const daysUntil = (d) => Math.round((d - startOfToday) / 86400000);
+  const dateLabel = (d) => {
+    const n = daysUntil(d);
+    if (n === 0) return t('log_today');
+    if (n === 1) return t('sub_tomorrow');
+    return d.toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+  };
+  const withNext = activeSubs.map(s => ({ ...s, next: nextCharge(s.day_of_month) }))
+    .sort((a, b) => a.next - b.next || a.name.localeCompare(b.name));
+  const upcoming = withNext.filter(s => daysUntil(s.next) <= 14);
+  const upcomingTotal = upcoming.reduce((sum, s) => sum + s.amount, 0);
+  const paused = subs.filter(s => s.paused).sort((a, b) => a.name.localeCompare(b.name));
 
   if (loading) return (
     <div className="view-enter">
@@ -195,147 +201,107 @@ export default function Subscriptions() {
     </div>
   );
 
+  const amountOf = (x) => fmt(x, x % 1 ? 2 : 0);
+  const subRow = (s) => (
+    <div key={s.subscription_id} className={`sub-row${s.paused ? ' is-paused' : ''}`}>
+      <span className="sub-icon"><Icon name={subIcon(s.name)} size={16} /></span>
+      <button type="button" className="sub-main" onClick={() => openEdit(s)}
+              aria-label={`${t('common_edit')}: ${s.name}`}>
+        <span className="sub-name-line">
+          <span className="sub-name">{s.name}</span>
+          {s.auto_detected && (
+            <span className="chip idg sub-chip" title={t('sub_auto_hint')}>
+              {s.needs_review ? t('sub_auto_review') : t('sub_auto')}
+            </span>
+          )}
+        </span>
+        <span className="sub-meta">
+          {s.paused
+            ? t('sub_paused_meta')
+            : t('sub_next_on').replace('{date}', dateLabel(s.next || nextCharge(s.day_of_month)))}
+          {s.category ? ` · ${t(s.category) || s.category}` : ''}
+        </span>
+      </button>
+      <span className="mono tnum sub-amt">{amountOf(s.amount)}</span>
+      <span className="sub-actions">
+        {s.needs_review && (
+          <button type="button" className="btn ghost icon row-icon-btn sub-approve"
+                  onClick={() => handleConfirm(s)} title={t('sub_approve')} aria-label={`${t('sub_approve')}: ${s.name}`}>
+            <Icon name="check" size={16} />
+          </button>
+        )}
+        <button type="button" className="btn ghost icon row-icon-btn"
+                onClick={() => handleTogglePause(s)}
+                title={s.paused ? t('sub_resume') : t('sub_pause')}
+                aria-label={`${s.paused ? t('sub_resume') : t('sub_pause')}: ${s.name}`}>
+          <Icon name={s.paused ? 'play' : 'pause'} size={15} />
+        </button>
+        <button type="button" className="btn ghost icon row-icon-btn sub-row-delete"
+                onClick={() => setDeleteTarget(s)} title={t('common_delete')} aria-label={`${t('common_delete')}: ${s.name}`}>
+          <Icon name="trash-2" size={14} />
+        </button>
+      </span>
+    </div>
+  );
+
   return (
     <div className="view-enter">
-      <PageHeader title={t('sub_title')} sub={t('sub_sub')} />
+      <PageHeader
+        title={t('sub_title')}
+        sub={t('sub_sub')}
+        actions={<button className="btn primary" onClick={openAdd}><Icon name="plus" size={14} /> {t('sub_add_btn')}</button>}
+      />
 
-      <div className="grid grid-2" style={{ marginBottom: 20 }}>
-        <div className="card card-pad-lg">
-          <span className="meta-label">{t('sub_monthly')}</span>
-          <div className="big-num" style={{ fontSize: 36, marginTop: 8 }} dir="ltr">
-            {fmt(monthlyTotal)}
-          </div>
-          <span className="muted" style={{ fontSize: 12 }}>{activeSubs.length} {t('dash_active')}</span>
-        </div>
-        <div className="card card-pad-lg">
-          <span className="meta-label">{t('sub_annual')}</span>
-          <div className="big-num" style={{ fontSize: 36, marginTop: 8 }} dir="ltr">
-            {fmt(annualized)}
-          </div>
-          <span className="chip idg" style={{ marginTop: 6 }}>
-            <Icon name="repeat" size={11} /> {t('sub_projected')}
-          </span>
-        </div>
-      </div>
+      {subs.length > 0 && (
+        <p className="exp-summary" style={{ marginBottom: 18 }}>
+          <strong className="mono tnum">{fmt(monthlyTotal)}</strong> {t('sub_per_month')}
+          {' · '}<span className="mono tnum">{fmt(annualized)}</span> {t('sub_per_year')}
+          {' · '}{t('sub_active_n').replace('{n}', activeSubs.length)}
+        </p>
+      )}
 
-      <div className="card card-pad-lg" style={{ marginBottom: 20 }}>
-        <div className="between" style={{ marginBottom: 14 }}>
-          <span style={{ fontWeight: 600, fontSize: 14 }}>{monthName} {t('sub_timeline')}</span>
-          <span className="muted-2" style={{ fontSize: 12 }}>{t('sub_day')} {today} / {daysInMonth}</span>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 52 }}>
-          {Array.from({ length: daysInMonth }, (_, i) => {
-            const day = i + 1;
-            const amt = dayMap[day] || 0;
-            const isPast = day <= today;
-            const hasSub = amt > 0;
-            const barH = hasSub ? Math.max(14, Math.round((amt / maxAmt) * 44)) : 0;
-            const color = isPast ? 'var(--emerald)' : 'var(--indigo)';
-            return (
-              <div key={day} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '100%' }}>
-                {hasSub
-                  ? <div style={{ width: '100%', maxWidth: 7, minWidth: 3, height: barH, borderRadius: 3, background: color }} />
-                  : <div style={{ width: 3, height: 3, borderRadius: '50%', background: day === today ? 'var(--emerald)' : 'var(--border)' }} />
-                }
-              </div>
-            );
-          })}
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}>
-          <span className="muted-2" style={{ fontSize: 11 }}>1</span>
-          <span className="muted-2" style={{ fontSize: 11 }}>10</span>
-          <span className="muted-2" style={{ fontSize: 11 }}>20</span>
-          <span className="muted-2" style={{ fontSize: 11 }}>{daysInMonth}</span>
-        </div>
-      </div>
+      {subs.length === 0 ? (
+        <EmptyState icon="repeat" title={t('sub_none_title')} body={t('sub_no_subs')}
+          action={<button className="btn primary" onClick={openAdd}><Icon name="plus" size={14} /> {t('sub_add_btn')}</button>} />
+      ) : (
+        <>
+          <section className="card sub-card" aria-labelledby="sub-upcoming">
+            <div className="sub-card-head">
+              <h2 className="h2" id="sub-upcoming">{t('sub_upcoming')}</h2>
+              {upcoming.length > 0 && <span className="muted mono tnum" style={{ fontSize: 13 }}>{fmt(upcomingTotal)}</span>}
+            </div>
+            {upcoming.length === 0 ? (
+              <p className="muted sub-card-empty">{t('sub_upcoming_none')}</p>
+            ) : (
+              <ol className="sub-upcoming">
+                {upcoming.map(s => (
+                  <li key={s.subscription_id}>
+                    <span className={`sub-when${daysUntil(s.next) <= 1 ? ' soon' : ''}`}>{dateLabel(s.next)}</span>
+                    <span className="sub-name">{s.name}</span>
+                    <span className="mono tnum">{amountOf(s.amount)}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
 
-      <div className="card" style={{ overflow: 'hidden' }}>
-        <div className="between" style={{ padding: '18px 22px' }}>
-          <h3 className="h2">{t('sub_all')}</h3>
-          <button className="btn primary" onClick={openAdd}>
-            <Icon name="plus" size={14} /> {t('common_add')}
-          </button>
-        </div>
-        {sorted.length === 0 ? (
-          <div style={{ padding: '24px 22px', color: 'var(--text-3)', fontSize: 13 }}>
-            {t('sub_no_subs')}
-          </div>
-        ) : (
-          <div style={{ padding: '0 22px 14px' }}>
-            {sorted.map(s => (
-              <div key={s.subscription_id} className="sub-row">
-                <div style={{
-                  width: 36, height: 36, borderRadius: 9,
-                  background: 'var(--hover-bg-2)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  color: 'var(--text-1)', flexShrink: 0,
-                }}>
-                  <Icon name={subIcon(s.name)} size={16} />
-                </div>
-                <div className="stack" style={{ flex: 1, minWidth: 0, opacity: s.paused ? 0.6 : 1 }}>
-                  <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                    <span style={{ fontWeight: 500, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</span>
-                    {!!s.paused && <span className="chip" style={{ fontSize: 11, padding: '2px 6px', background: 'var(--hover-bg)' }}>{t('sub_paused')}</span>}
-                    {s.auto_detected && (
-                      <span className="chip idg" style={{ fontSize: 11, padding: '2px 6px', flexShrink: 0 }} title={t('sub_auto_hint')}>
-                        <Icon name="sparkles" size={10} /> {s.needs_review ? t('sub_auto_review') : t('sub_auto')}
-                      </span>
-                    )}
-                  </div>
-                  <span className="muted-2" style={{ fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {lang === 'he' ? `חודשי · הבא ב-${s.day_of_month}` : `Monthly · next on the ${ordinal(s.day_of_month)}`}
-                    {s.category ? ` · ${t(s.category) || s.category}` : ''}
-                  </span>
-                </div>
-                <span className="mono tnum" style={{ fontSize: 13, opacity: s.paused ? 0.6 : 1 }} dir="ltr">
-                  {fmt(s.amount, s.amount % 1 ? 2 : 0)}
-                </span>
-                {s.needs_review && (
-                  <button
-                    className="btn ghost icon"
-                    style={{ width: 40, height: 40, color: 'var(--emerald)' }}
-                    onClick={() => handleConfirm(s)}
-                    title={t('sub_approve')}
-                    aria-label={t('sub_approve')}
-                  >
-                    <Icon name="check" size={16} />
-                  </button>
-                )}
-                <button
-                  className="btn ghost icon"
-                  style={{ width: 40, height: 40, color: 'var(--text-1)' }}
-                  onClick={() => handleTogglePause(s)}
-                  title={s.paused ? t('sub_resume') : t('sub_pause')}
-                  aria-label={s.paused ? t('sub_resume') : t('sub_pause')}
-                >
-                  <Icon name={s.paused ? "play" : "pause"} size={16} style={{ fill: 'currentColor' }} />
-                </button>
-                <button
-                  className="btn ghost icon sub-row-edit"
-                  style={{ width: 40, height: 40 }}
-                  onClick={() => openEdit(s)}
-                  title={t('common_edit')}
-                  aria-label={t('common_edit')}
-                >
-                  <Icon name="pencil" size={13} />
-                </button>
-                <button
-                  className="btn ghost icon sub-row-delete"
-                  style={{ width: 40, height: 40, color: 'var(--rose)' }}
-                  onClick={() => setDeleteTarget(s)}
-                  title={t('common_delete')}
-                  aria-label={t('common_delete')}
-                >
-                  <Icon name="trash-2" size={13} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+          <section className="card sub-card" aria-labelledby="sub-all">
+            <div className="sub-card-head">
+              <h2 className="h2" id="sub-all">{t('sub_all')}</h2>
+            </div>
+            <div className="sub-list">{withNext.map(subRow)}</div>
+            {paused.length > 0 && (
+              <>
+                <h3 className="sub-group-label">{t('sub_paused_group').replace('{n}', paused.length)}</h3>
+                <div className="sub-list">{paused.map(subRow)}</div>
+              </>
+            )}
+          </section>
+        </>
+      )}
 
       {/* Card installment plans */}
-      <div className="card" style={{ overflow: 'hidden', marginTop: 20 }}>
+      <div className="card" style={{ overflow: 'hidden' }}>
         <div className="between" style={{ padding: '18px 22px', gap: 12, flexWrap: 'wrap' }}>
           <div className="stack" style={{ gap: 2 }}>
             <h3 className="h2">{t('inst_title')}</h3>
@@ -344,7 +310,7 @@ export default function Subscriptions() {
           {installments.summary && (
             <div className="stack" style={{ alignItems: 'flex-end', gap: 2 }}>
               <span className="meta-label">{t('inst_monthly')}</span>
-              <span className="mono tnum" style={{ fontSize: 18, fontWeight: 600 }} dir="ltr">
+              <span className="mono tnum" style={{ fontSize: 18, fontWeight: 600 }}>
                 {fmt(installments.summary.monthly_commitment || 0)}
               </span>
             </div>
@@ -366,15 +332,15 @@ export default function Subscriptions() {
                 </div>
                 <div className="stack" style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ fontWeight: 500, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.merchant}</span>
-                  <span className="muted-2" style={{ fontSize: 11 }}>
+                  <span className="muted-2" style={{ fontSize: 12 }}>
                     {t('inst_progress').replace('{made}', p.payments_made).replace('{total}', p.total_payments)}
                     {' · '}{t('inst_remaining').replace('{n}', p.remaining_payments)}
                     {p.end_date ? ` · ${t('inst_ends')} ${p.end_date}` : ''}
                   </span>
                 </div>
                 <div className="stack" style={{ alignItems: 'flex-end' }}>
-                  <span className="mono tnum" style={{ fontSize: 13 }} dir="ltr">{fmt(p.monthly_amount, p.monthly_amount % 1 ? 2 : 0)}</span>
-                  <span className="muted-2 mono" style={{ fontSize: 11 }} dir="ltr">{fmt(p.remaining_amount)} {t('inst_left')}</span>
+                  <span className="mono tnum" style={{ fontSize: 13 }}>{fmt(p.monthly_amount, p.monthly_amount % 1 ? 2 : 0)}</span>
+                  <span className="muted-2 mono" style={{ fontSize: 12 }}>{fmt(p.remaining_amount)} {t('inst_left')}</span>
                 </div>
               </div>
             ))}
@@ -384,14 +350,14 @@ export default function Subscriptions() {
 
       {/* Add / Edit Modal */}
       <Modal open={modalOpen} onClose={closeModal}>
-        <div style={{ padding: '24px 28px', minWidth: 360 }}>
+        <div>
           <h3 className="h2" style={{ marginBottom: 20 }}>
             {editing ? t('sub_edit') : t('sub_new')}
           </h3>
           <form onSubmit={handleSave} className="stack" style={{ gap: 14 }}>
             <div className="field">
-              <label>{t('sub_name')}</label>
-              <input
+              <label htmlFor="sub-sub-name">{t('sub_name')}</label>
+              <input id="sub-sub-name"
                 className="input"
                 placeholder={t('sub_eg_name')}
                 value={form.name}
@@ -399,36 +365,24 @@ export default function Subscriptions() {
                 autoFocus
               />
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 90px', gap: 12 }}>
-              <div className="field">
-                <label>{t('dash_amt')}</label>
-                <input
-                  className="input mono"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder="0.00"
-                  value={form.amount}
-                  onChange={e => setForm(f => ({ ...f, amount: e.target.value }))}
-                />
-              </div>
-              <div className="field">
-                <label>{t('inc_currency')}</label>
-                <select
-                  className="select"
-                  value={form.currency}
-                  onChange={e => setForm(f => ({ ...f, currency: e.target.value }))}
-                >
-                  <option value="ILS">ILS</option>
-                  <option value="USD">USD</option>
-                  <option value="EUR">EUR</option>
-                </select>
-              </div>
+            {/* No currency picker: nothing converts, so a USD amount would be added to the
+                totals as shekels. An older entry in another currency keeps it, and the label says so. */}
+            <div className="field">
+              <label htmlFor="sub-amt">{t('dash_amt')}{form.currency && form.currency !== 'ILS' ? ` (${form.currency})` : ' (₪)'}</label>
+              <input
+                id="sub-amt"
+                className="input mono"
+                type="text"
+                inputMode="decimal"
+                placeholder="0.00"
+                value={form.amount}
+                onChange={e => setForm(f => ({ ...f, amount: e.target.value }))}
+              />
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
               <div className="field">
-                <label>{t('sub_billing')}</label>
-                <input
+                <label htmlFor="sub-sub-billing">{t('sub_billing')}</label>
+                <input id="sub-sub-billing"
                   className="input mono"
                   type="number"
                   min="1"
@@ -439,8 +393,8 @@ export default function Subscriptions() {
                 />
               </div>
               <div className="field">
-                <label>{t('dash_cat')}</label>
-                <select
+                <label htmlFor="sub-dash-cat">{t('dash_cat')}</label>
+                <select id="sub-dash-cat"
                   className="select"
                   value={form.category_id}
                   onChange={e => setForm(f => ({ ...f, category_id: e.target.value }))}
@@ -453,13 +407,15 @@ export default function Subscriptions() {
               </div>
             </div>
             {error && (
-              <div style={{
-                background: '#450a0a', border: '1px solid #7f1d1d',
-                borderRadius: 8, padding: '8px 12px',
-                color: '#fca5a5', fontSize: 12,
-              }}>{error}</div>
+              <div className="form-error" role="alert">{error}</div>
             )}
             <div className="row" style={{ gap: 10, justifyContent: 'flex-end', marginTop: 4 }}>
+              {editing && (
+                <button type="button" className="btn danger" style={{ marginInlineEnd: 'auto' }}
+                        onClick={() => { const target = editing; closeModal(); setDeleteTarget(target); }}>
+                  <Icon name="trash-2" size={14} /> {t('common_delete')}
+                </button>
+              )}
               <button type="button" className="btn" onClick={closeModal}>{t('common_cancel')}</button>
               <button type="submit" className="btn primary" disabled={saving}>
                 {saving ? t('common_saving') : editing ? t('inc_save_changes') : t('sub_add_btn')}
@@ -470,16 +426,17 @@ export default function Subscriptions() {
       </Modal>
 
       {/* Delete confirmation */}
-      <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)}>
-        <div style={{ padding: '24px 28px', minWidth: 320 }}>
+      <Modal open={!!deleteTarget} onClose={() => { setDeleteTarget(null); setDeleteError(''); }}>
+        <div>
           <h3 className="h2" style={{ marginBottom: 10 }}>{t('sub_del_title')}</h3>
           <p style={{ color: 'var(--text-2)', fontSize: 13, marginBottom: 20 }}>
             {t('inc_del_confirm')} <strong style={{ color: 'var(--text-0)' }}>{deleteTarget?.name}</strong>?
             <br/>{t('sub_auto_stop')}
           </p>
+          {deleteError && <div className="form-error" role="alert" style={{ marginBottom: 14 }}>{deleteError}</div>}
           <div className="row" style={{ gap: 10, justifyContent: 'flex-end' }}>
-            <button className="btn" onClick={() => setDeleteTarget(null)}>{t('common_cancel')}</button>
-            <button className="btn danger" onClick={handleDelete} disabled={deleting}>
+            <button className="btn" data-autofocus onClick={() => { setDeleteTarget(null); setDeleteError(''); }}>{t('common_cancel')}</button>
+            <button className="btn danger-solid" onClick={handleDelete} disabled={deleting}>
               {deleting ? t('common_saving') : t('common_delete')}
             </button>
           </div>

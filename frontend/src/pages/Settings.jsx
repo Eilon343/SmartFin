@@ -8,11 +8,13 @@ import Icon from '../components/ui/Icon';
 import PageHeader from '../components/ui/PageHeader';
 import Modal from '../components/ui/Modal';
 import Toast from '../components/ui/Toast';
+import { errorToast } from '../components/ui/toastTone';
 import DuplicateCleanupCard from '../components/DuplicateCleanupCard';
 import TelegramLinkCard from '../components/TelegramLinkCard';
 import PushNotificationsCard from '../components/PushNotificationsCard';
 import PasswordCard from '../components/PasswordCard';
 import api from '../api/client';
+import { useConfirm } from '../context/ConfirmContext';
 
 /**
  * The two days that define what a "period" means for this user.
@@ -76,15 +78,13 @@ function CycleSettingsCard() {
   const field = (label, value, onChange) => (
     <label className="stack" style={{ gap: 6, flex: 1, minWidth: 130 }}>
       <span className="meta-label">{label}</span>
-      <input
-        className="input"
-        type="number"
-        min={1}
-        max={28}
-        inputMode="numeric"
-        value={value}
-        onChange={e => onChange(e.target.value)}
-      />
+      {/* A list of the 28 valid days instead of a number box: nothing to mistype, and the
+          1–28 limit no longer needs explaining after the fact. */}
+      <select className="select" value={value} onChange={e => onChange(e.target.value)}>
+        {Array.from({ length: 28 }, (_, i) => String(i + 1)).map(d => (
+          <option key={d} value={d}>{d}</option>
+        ))}
+      </select>
     </label>
   );
 
@@ -103,15 +103,15 @@ function CycleSettingsCard() {
         </button>
       </div>
 
-      <div className="muted" style={{ fontSize: 12, marginTop: 12 }}>
+      <div className="muted" style={{ fontSize: 13, marginTop: 12 }}>
         {valid
           ? t('settings_cycle_preview')
               .replace('{start}', fmtDay(preview.start))
               .replace('{end}', fmtDay(preview.lastDay))
           : t('settings_cycle_range_hint')}
       </div>
-      {saved && <div style={{ color: 'var(--emerald)', fontSize: 12, marginTop: 8 }}>{t('settings_cycle_saved')}</div>}
-      {error && <div style={{ color: 'var(--rose)', fontSize: 12, marginTop: 8 }}>{error}</div>}
+      {saved && <div role="status" style={{ color: 'var(--emerald)', fontSize: 13, marginTop: 8 }}>{t('settings_cycle_saved')}</div>}
+      {error && <div className="form-error" role="alert" style={{ marginTop: 8 }}>{error}</div>}
     </div>
   );
 }
@@ -128,7 +128,7 @@ function ThemeToggle() {
         height: 36, padding: '0 12px', borderRadius: 999,
         background: 'var(--input-bg)', border: '1px solid var(--line-2)',
         color: 'var(--text-1)', cursor: 'pointer',
-        font: '500 12.5px Inter, sans-serif',
+        font: '500 13px var(--font-sans)',
         transition: 'background .2s',
       }}>
       {isDark ? <Icon name="moon" size={15} color="var(--indigo)" /> : <Icon name="sun" size={15} color="var(--amber)" />}
@@ -176,8 +176,8 @@ function BankConnectModal({ open, onClose, onSave }) {
           <button type="button" className="btn ghost icon" onClick={onClose}><Icon name="x" size={16} /></button>
         </div>
         <div className="field">
-          <label>{t('settings_bank_company')}</label>
-          <select className="select" value={companyId} onChange={e => { setCompanyId(e.target.value); setCredentials({}); }}>
+          <label htmlFor="set-bank-company">{t('settings_bank_company')}</label>
+          <select id="set-bank-company" className="select" value={companyId} onChange={e => { setCompanyId(e.target.value); setCredentials({}); }}>
             <optgroup label={t('settings_bank_group_bank')}>
               {companies.filter(c => c.kind !== 'card').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </optgroup>
@@ -188,8 +188,9 @@ function BankConnectModal({ open, onClose, onSave }) {
         </div>
         {company?.loginFields.map(field => (
           <div className="field" key={field}>
-            <label>{t(`settings_bank_field_${field}`)}</label>
+            <label htmlFor={`set-bank-${field}`}>{t(`settings_bank_field_${field}`)}</label>
             <input
+              id={`set-bank-${field}`}
               className="input"
               type={field.toLowerCase().includes('password') ? 'password' : 'text'}
               value={credentials[field] || ''}
@@ -247,11 +248,11 @@ function SyncFailureNotice({ failure }) {
       <span className="muted-2" style={{ fontSize: 12 }}>
         {t(`settings_bank_fix_${failure.code}`)}
       </span>
-      <span className="muted-2" style={{ fontSize: 11.5, opacity: 0.8 }}>
+      <span className="muted-2" style={{ fontSize: 12, opacity: 0.8 }}>
         {failure.retrying ? t('settings_bank_fail_will_retry') : t('settings_bank_fail_no_retry')}
       </span>
       {failure.detail && (
-        <details style={{ fontSize: 11.5 }}>
+        <details style={{ fontSize: 12 }}>
           <summary className="muted-2" style={{ cursor: 'pointer' }}>
             {t('settings_bank_fail_details')}
           </summary>
@@ -260,7 +261,7 @@ function SyncFailureNotice({ failure }) {
             style={{
               display: 'block', marginTop: 6, padding: 8, borderRadius: 6,
               background: 'var(--input-bg)', color: 'var(--text-1)',
-              fontSize: 11, lineHeight: 1.5, wordBreak: 'break-all', whiteSpace: 'pre-wrap',
+              fontSize: 12, lineHeight: 1.5, wordBreak: 'break-all', whiteSpace: 'pre-wrap',
             }}
           >
             {failure.detail}
@@ -273,6 +274,7 @@ function SyncFailureNotice({ failure }) {
 
 function BankSyncCard() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const [connections, setConnections] = useState([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [toast, setToast] = useState('');
@@ -299,7 +301,7 @@ function BankSyncCard() {
       setToast(t('settings_bank_toast_connected'));
       load();
     } catch (err) {
-      setToast(err.response?.data?.error || t('settings_bank_err_connect'));
+      setToast(errorToast(err.response?.data?.error || t('settings_bank_err_connect')));
       throw err;
     }
   };
@@ -310,15 +312,19 @@ function BankSyncCard() {
       setToast(t('settings_bank_toast_sync'));
       load();
     } catch (err) {
-      setToast(err.response?.data?.error || t('settings_bank_err_sync'));
+      setToast(errorToast(err.response?.data?.error || t('settings_bank_err_sync')));
     }
   };
 
   const disconnect = async (id) => {
-    if (!window.confirm(t('settings_bank_confirm_disconnect'))) return;
-    await api.delete(`/bank-connections/${id}`);
-    setToast(t('settings_bank_toast_disconnected'));
-    load();
+    if (!(await confirm({ title: t('confirm_bank_title'), body: t('confirm_bank_body'), confirmLabel: t('confirm_bank_btn'), danger: true }))) return;
+    try {
+      await api.delete(`/bank-connections/${id}`);
+      setToast(t('settings_bank_toast_disconnected'));
+      load();
+    } catch {
+      setToast(errorToast(t('auth_err_generic')));
+    }
   };
 
   return (
@@ -376,10 +382,10 @@ export default function Settings() {
       name: t('settings_lang'),
       sub: t('settings_lang_sub'),
       val: (
-        <select 
-          className="select" 
-          style={{ height: 32, padding: '0 8px', fontSize: 13 }}
-          value={lang} 
+        <select
+          className="select"
+          aria-label={t('settings_lang')}
+          value={lang}
           onChange={e => setLang(e.target.value)}
         >
           <option value="en">English</option>
@@ -396,7 +402,7 @@ export default function Settings() {
     // The old static "Budget cycle · Monthly" row was replaced by CycleSettingsCard, which
     // makes it a real setting rather than a claim about the 1st of the month.
     {
-      icon: 'sparkles',
+      icon: 'calculator',
       name: t('settings_avg'),
       sub: t('settings_avg_sub'),
       val: <span className="muted">3 mo</span>,
@@ -414,8 +420,10 @@ export default function Settings() {
       <PageHeader title={t('settings_title')} sub={t('settings_sub')} />
 
       {/* First: it changes what every number in the app means. */}
+      <h2 className="settings-section">{t('settings_sec_cycle')}</h2>
       <CycleSettingsCard />
 
+      <h2 className="settings-section">{t('settings_sec_prefs')}</h2>
       <div className="card" style={{ overflow: 'hidden', marginBottom: 20 }}>
         {rows.map((r, i) => (
           <div key={i} className="between" style={{ padding: '16px 22px', borderTop: i ? '1px solid var(--line)' : 'none' }}>
@@ -439,14 +447,18 @@ export default function Settings() {
         ))}
       </div>
 
-      <PushNotificationsCard />
+
+      <h2 className="settings-section">{t('settings_sec_connections')}</h2>
+      <BankSyncCard />
 
       <TelegramLinkCard />
 
-      <BankSyncCard />
+      <PushNotificationsCard />
 
+      <h2 className="settings-section">{t('settings_sec_data')}</h2>
       <DuplicateCleanupCard />
 
+      <h2 className="settings-section">{t('settings_sec_account')}</h2>
       {/* Above sign-out on purpose: it is the thing that makes signing out safe to do on
           a device where Google Sign-In cannot get you back in. */}
       <PasswordCard />
@@ -454,11 +466,7 @@ export default function Settings() {
       <div className="card card-pad-lg">
         <h3 className="h2" style={{ marginBottom: 4 }}>{t('settings_account')}</h3>
         <div className="muted" style={{ fontSize: 13, marginBottom: 16 }}>{t('settings_account_sub')}</div>
-        <button
-          className="btn"
-          style={{ color: 'var(--rose)', borderColor: 'var(--rose-soft)' }}
-          onClick={logout}
-        >
+        <button className="btn danger" onClick={logout}>
           <Icon name="log-out" size={14} /> {t('settings_signout')}
         </button>
       </div>

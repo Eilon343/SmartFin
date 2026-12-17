@@ -5,15 +5,13 @@ import Icon from '../components/ui/Icon';
 import PageHeader from '../components/ui/PageHeader';
 import Modal from '../components/ui/Modal';
 import Sk from '../components/ui/Skeleton';
+import { money as fmt } from '../lib/money';
+import EmptyState from '../components/ui/EmptyState';
 
 // Loans are manual entry: the bank scraper does not report balances, rates or remaining
 // payments. What sync does see — the monthly repayment debit — is offered as a starting
 // point ("detected repayments") so a new loan begins from real numbers.
 
-function fmt(n, dp = 0) {
-  if (n == null) return '—';
-  return `‎₪${Number(n).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}‎`;
-}
 
 const TYPES = ['loan', 'mortgage', 'overdraft', 'other'];
 const TYPE_ICON = { loan: 'landmark', mortgage: 'home', overdraft: 'minus-circle', other: 'file-text' };
@@ -148,45 +146,45 @@ export default function Loans() {
     <div className="view-enter">
       <PageHeader title={t('loan_title')} sub={t('loan_sub')} />
 
-      {loadError && <div className="card card-pad" style={{ marginBottom: 16, color: 'var(--rose)' }}>{loadError}</div>}
+      {loadError && <div className="form-error" role="alert" style={{ marginBottom: 16 }}>{loadError}</div>}
 
-      <div className="grid grid-3" style={{ marginBottom: 20 }}>
+      {loans.length > 0 && <div className="grid grid-3" style={{ marginBottom: 20 }}>
         <div className="card card-pad-lg">
           <span className="meta-label">{t('loan_total_outstanding')}</span>
-          <div className="big-num" style={{ fontSize: 32, marginTop: 8 }} dir="ltr">{fmt(summary?.total_outstanding ?? 0)}</div>
+          <div className="big-num" style={{ fontSize: 32, marginTop: 8 }}>{fmt(summary?.total_outstanding ?? 0)}</div>
           <span className="muted" style={{ fontSize: 12 }}>{loans.length} {t('loan_count')}</span>
         </div>
         <div className="card card-pad-lg">
           <span className="meta-label">{t('loan_total_monthly')}</span>
-          <div className="big-num" style={{ fontSize: 32, marginTop: 8 }} dir="ltr">{fmt(summary?.total_monthly_payment ?? 0)}</div>
+          <div className="big-num" style={{ fontSize: 32, marginTop: 8 }}>{fmt(summary?.total_monthly_payment ?? 0)}</div>
         </div>
         <div className="card card-pad-lg">
           <span className="meta-label">{t('loan_next_payment')}</span>
           {summary?.next_payment ? (
             <>
-              <div className="big-num" style={{ fontSize: 32, marginTop: 8 }} dir="ltr">{fmt(summary.next_payment.amount)}</div>
+              <div className="big-num" style={{ fontSize: 32, marginTop: 8 }}>{fmt(summary.next_payment.amount)}</div>
               <span className="muted" style={{ fontSize: 12 }}>{summary.next_payment.date} · {summary.next_payment.lender}</span>
             </>
           ) : <div className="muted" style={{ marginTop: 12, fontSize: 13 }}>—</div>}
         </div>
-      </div>
+      </div>}
 
       {detected?.length > 0 && (
         <div className="card card-pad-lg" style={{ marginBottom: 20 }}>
           <div className="row" style={{ gap: 8, marginBottom: 10 }}>
-            <Icon name="sparkles" size={16} />
+            <Icon name="landmark" size={16} />
             <span style={{ fontWeight: 600, fontSize: 14 }}>{t('loan_detected_title')}</span>
           </div>
           <p className="muted" style={{ fontSize: 12.5, marginBottom: 12 }}>{t('loan_detected_sub')}</p>
           {detected.map(d => (
-            <div key={d.match_key} className="sub-row">
+            <div key={d.match_key} className="loan-detected-row">
               <div className="stack" style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ fontWeight: 500, fontSize: 13.5 }}>{d.description}</span>
-                <span className="muted-2" style={{ fontSize: 11 }}>
+                <span className="muted-2" style={{ fontSize: 12 }}>
                   {t('loan_detected_meta').replace('{n}', d.payments_seen).replace('{day}', d.payment_day).replace('{date}', d.last_date)}
                 </span>
               </div>
-              <span className="mono tnum" style={{ fontSize: 13 }} dir="ltr">{fmt(d.last_amount, 2)}</span>
+              <span className="mono tnum" style={{ fontSize: 14 }}>{fmt(d.last_amount, 2)}</span>
               <button className="btn" onClick={() => fromDetected(d)}>
                 <Icon name="plus" size={14} /> {t('loan_add_from_detected')}
               </button>
@@ -203,7 +201,7 @@ export default function Loans() {
           </button>
         </div>
         {loans.length === 0 ? (
-          <div style={{ padding: '0 22px 22px', color: 'var(--text-3)', fontSize: 13 }}>{t('loan_none')}</div>
+          <EmptyState compact icon="landmark" body={t(detected?.length > 0 ? 'loan_none' : 'loan_none_plain')} />
         ) : (
           <div style={{ padding: '0 22px 14px' }}>
             {loans.map(l => (
@@ -219,7 +217,7 @@ export default function Loans() {
                 </div>
                 <div className="stack" style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ fontWeight: 500, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.lender}</span>
-                  <span className="muted-2" style={{ fontSize: 11 }}>
+                  <span className="muted-2" style={{ fontSize: 12 }}>
                     {l.finished ? `${t('loan_finished')} · ` : ''}{t(`loan_type_${l.loan_type}`)}
                     {l.monthly_payment ? ` · ${fmt(l.monthly_payment)}/${t('loan_per_month')}` : ''}
                     {l.next_payment_date ? ` · ${t('loan_next')} ${l.next_payment_date}` : ''}
@@ -227,24 +225,24 @@ export default function Loans() {
                 </div>
                 <div className="stack" style={{ alignItems: 'flex-end' }}>
                   <span className="mono tnum" style={{ fontSize: 13 }} dir="ltr">{fmt(l.outstanding_balance)}</span>
-                  <span className="muted-2" style={{ fontSize: 11 }}>{t('loan_outstanding')}</span>
+                  <span className="muted-2" style={{ fontSize: 12 }}>{t('loan_outstanding')}</span>
                 </div>
               </button>
             ))}
           </div>
         )}
       </div>
-      <p className="muted-2" style={{ fontSize: 11.5, marginTop: 12 }}>
+      <p className="muted-2" style={{ fontSize: 12, marginTop: 12 }}>
         <Icon name="info" size={11} /> {t('loan_manual_note')}
       </p>
 
       {/* Detail screen */}
       <Modal open={!!detail} onClose={() => setDetail(null)}>
         {detail && (
-          <div style={{ padding: '24px 28px', minWidth: 340 }}>
+          <div>
             <h3 className="h2" style={{ marginBottom: 4 }}>{detail.lender}</h3>
             <span className="chip" style={{ marginBottom: 16 }}>{t(`loan_type_${detail.loan_type}`)}</span>
-            <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '8px 16px', fontSize: 13, margin: '12px 0 20px' }}>
+            <dl style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', gap: '8px 16px', fontSize: 13, margin: '12px 0 20px' }}>
               {[
                 ['loan_outstanding', fmt(detail.outstanding_balance, 2)],
                 ['loan_original', fmt(detail.original_amount, 2)],
@@ -290,9 +288,9 @@ export default function Loans() {
 
       {/* Add / edit */}
       <Modal open={modalOpen} onClose={() => setModalOpen(false)}>
-        <div style={{ padding: '24px 28px', minWidth: 360, maxWidth: 520 }}>
+        <div>
           <h3 className="h2" style={{ marginBottom: 6 }}>{editing ? t('loan_edit') : t('loan_new')}</h3>
-          <p className="muted-2" style={{ fontSize: 11.5, marginBottom: 16 }}>{t('loan_manual_note')}</p>
+          <p className="muted-2" style={{ fontSize: 12, marginBottom: 16 }}>{t('loan_manual_note')}</p>
           <form onSubmit={handleSave} className="stack" style={{ gap: 12 }}>
             {field('lender', t('loan_lender'), { autoFocus: true, placeholder: t('loan_eg_lender') })}
             <div className="field">
@@ -301,7 +299,7 @@ export default function Loans() {
                 {TYPES.map(tp => <option key={tp} value={tp}>{t(`loan_type_${tp}`)}</option>)}
               </select>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
               {field('outstanding_balance', t('loan_outstanding'), { type: 'number', step: '0.01', min: '0' })}
               {field('original_amount', t('loan_original'), { type: 'number', step: '0.01', min: '0' })}
               {field('monthly_payment', t('loan_monthly'), { type: 'number', step: '0.01', min: '0' })}
@@ -316,7 +314,7 @@ export default function Loans() {
                 {[...new Map([...payees, ...(form.match_key ? [{ match_key: form.match_key, description: form.match_key }] : [])].map(p => [p.match_key, p])).values()]
                   .map(p => <option key={p.match_key} value={p.match_key}>{p.description}</option>)}
               </select>
-              <span className="muted-2" style={{ fontSize: 11 }}>{t('loan_link_hint')}</span>
+              <span className="muted-2" style={{ fontSize: 12 }}>{t('loan_link_hint')}</span>
             </div>
             {field('notes', t('loan_notes'))}
             {error && <div style={{ color: 'var(--rose)', fontSize: 12 }}>{error}</div>}
@@ -329,7 +327,7 @@ export default function Loans() {
       </Modal>
 
       <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)}>
-        <div style={{ padding: '24px 28px', minWidth: 320 }}>
+        <div>
           <h3 className="h2" style={{ marginBottom: 10 }}>{t('loan_del_title')}</h3>
           <p style={{ color: 'var(--text-2)', fontSize: 13, marginBottom: 20 }}>{deleteTarget?.lender}</p>
           <div className="row" style={{ gap: 10, justifyContent: 'flex-end' }}>

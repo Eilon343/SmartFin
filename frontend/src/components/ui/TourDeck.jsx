@@ -77,7 +77,7 @@ export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
       >
         {/* Skip is always reachable — a tour you cannot leave is an obstacle. */}
         <div className="between" style={{ marginBottom: 4 }}>
-          <span className="muted-2" style={{ fontSize: 11.5, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+          <span className="muted-2" style={{ fontSize: 12, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
             {eyebrow}
           </span>
           <button className="btn ghost icon" onClick={finish} aria-label={t('whatsnew_skip')}>
@@ -133,13 +133,13 @@ export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
           <div className="row whatsnew-actions" style={{ gap: 8 }}>
             {page > 0 && (
               <button className="btn" onClick={() => goTo(page - 1)}>
-                <Icon name={rtl ? 'chevron-right' : 'chevron-left'} size={14} />
+                <Icon name={rtl ? 'chevron-right' : 'chevron-left'} size={14} noFlip />
                 {t('whatsnew_back')}
               </button>
             )}
             <button className="btn primary" onClick={() => (last ? finish() : goTo(page + 1))}>
               {last ? t('whatsnew_done') : t('whatsnew_next')}
-              {!last && <Icon name={rtl ? 'chevron-left' : 'chevron-right'} size={14} />}
+              {!last && <Icon name={rtl ? 'chevron-left' : 'chevron-right'} size={14} noFlip />}
             </button>
           </div>
         </div>

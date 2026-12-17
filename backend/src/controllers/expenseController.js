@@ -737,16 +737,43 @@ exports.upsertBudget = async (req, res) => {
     }
 };
 
+// A hand-logged purchase may be dated in the past ("I forgot yesterday's taxi"). Accepts a
+// YYYY-MM-DD that is a real calendar day, not after today in Israel and at most a year back.
+// Returns the date string, null when none was sent (meaning "now"), or false when invalid.
+const LOG_TIMEZONE = 'Asia/Jerusalem';
+function loggedDate(value) {
+    if (value == null || value === '') return null;
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const d = new Date(`${value}T00:00:00Z`);
+    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== value) return false;
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: LOG_TIMEZONE });
+    if (value > today) return false;
+    const oldest = new Date(`${today}T00:00:00Z`);
+    oldest.setUTCDate(oldest.getUTCDate() - 366);
+    if (d < oldest) return false;
+    return value === today ? null : value;
+}
+exports.loggedDate = loggedDate;
+
 exports.addExpense = async (req, res) => {
     const user_id = req.user.user_id;
     const { amount, currency = 'ILS', description, category_id } = req.body;
     if (amount == null || isNaN(Number(amount)) || Number(amount) <= 0) return res.status(400).json({ error: 'Valid amount required' });
+    const date = loggedDate(req.body.date);
+    if (date === false) return res.status(400).json({ error: 'Invalid date' });
     try {
         if (!await categoryAllowed(category_id, user_id)) return res.status(400).json({ error: 'Invalid category' });
-        const [result] = await db.query(
-            'INSERT INTO expenses (user_id, amount, currency, description, category_id, source) VALUES (?, ?, ?, ?, ?, ?)',
-            [user_id, Number(amount), currency, description?.trim() || null, category_id || null, 'web']
-        );
+        // Today keeps the real timestamp. A past day is stored as that date, the same form
+        // the bank import writes (bankDateOf), so both land in the same cycle and day.
+        const [result] = date
+            ? await db.query(
+                'INSERT INTO expenses (user_id, amount, currency, description, category_id, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                [user_id, Number(amount), currency, description?.trim() || null, category_id || null, 'web', date]
+            )
+            : await db.query(
+                'INSERT INTO expenses (user_id, amount, currency, description, category_id, source) VALUES (?, ?, ?, ?, ?, ?)',
+                [user_id, Number(amount), currency, description?.trim() || null, category_id || null, 'web']
+            );
         res.json({ expense_id: result.insertId });
     } catch (err) {
         console.error('addExpense error:', err);
@@ -763,11 +790,22 @@ exports.updateExpense = async (req, res) => {
         return res.status(400).json({ error: 'Valid amount required' });
     }
 
+    // The day is changed only when the client sends one, with the same rules as logging:
+    // a past day is stored as that date, today as the current time.
+    let dateSql = '';
+    const dateArgs = [];
+    if (req.body.date !== undefined) {
+        const date = loggedDate(req.body.date);
+        if (date === false) return res.status(400).json({ error: 'Invalid date' });
+        if (date) { dateSql = ', created_at = ?'; dateArgs.push(date); }
+        else dateSql = ', created_at = NOW()';
+    }
+
     try {
         if (!await categoryAllowed(category_id, user_id)) return res.status(400).json({ error: 'Invalid category' });
         const [result] = await db.query(
-            'UPDATE expenses SET amount = ?, currency = ?, description = ?, category_id = ?, source = ? WHERE expense_id = ? AND user_id = ?',
-            [Number(amount), currency, description?.trim() || null, category_id || null, source || 'web', id, user_id]
+            `UPDATE expenses SET amount = ?, currency = ?, description = ?, category_id = ?, source = ?${dateSql} WHERE expense_id = ? AND user_id = ?`,
+            [Number(amount), currency, description?.trim() || null, category_id || null, source || 'web', ...dateArgs, id, user_id]
         );
         if (result.affectedRows === 0) return res.status(404).json({ error: 'Not found' });
         res.json({ success: true });

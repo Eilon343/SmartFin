@@ -112,6 +112,54 @@ describe('POST /api/expenses', () => {
 
         expect(res.status).toBe(200);
     });
+
+    // A purchase logged after the fact carries its own day.
+    const isoDaysAgo = (n) => {
+        const d = new Date(`${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' })}T00:00:00Z`);
+        d.setUTCDate(d.getUTCDate() - n);
+        return d.toISOString().slice(0, 10);
+    };
+
+    it('stores a past date as created_at', async () => {
+        authOk();
+        db.query.mockResolvedValueOnce([{ insertId: 101 }]);
+        const day = isoDaysAgo(3);
+
+        const res = await request(app).post('/api/expenses').set(authHeader())
+            .send({ amount: 30, date: day });
+
+        expect(res.status).toBe(200);
+        const insert = db.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO expenses'));
+        expect(insert[0]).toMatch(/created_at/);
+        expect(insert[1][insert[1].length - 1]).toBe(day);
+    });
+
+    it("keeps the real timestamp when the date is today", async () => {
+        authOk();
+        db.query.mockResolvedValueOnce([{ insertId: 102 }]);
+
+        const res = await request(app).post('/api/expenses').set(authHeader())
+            .send({ amount: 30, date: isoDaysAgo(0) });
+
+        expect(res.status).toBe(200);
+        const insert = db.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO expenses'));
+        expect(insert[0]).not.toMatch(/created_at/);
+    });
+
+    it.each([
+        ['a future day', () => isoDaysAgo(-1)],
+        ['more than a year back', () => isoDaysAgo(400)],
+        ['an impossible day', () => '2026-02-30'],
+        ['a non-date', () => 'yesterday'],
+    ])('rejects %s', async (_label, day) => {
+        authOk();
+
+        const res = await request(app).post('/api/expenses').set(authHeader())
+            .send({ amount: 30, date: day() });
+
+        expect(res.status).toBe(400);
+        expect(db.query.mock.calls.some(([sql]) => sql.includes('INSERT INTO expenses'))).toBe(false);
+    });
 });
 
 // ── PUT /expenses/:id ─────────────────────────────────────────────────────────
@@ -128,6 +176,40 @@ describe('PUT /api/expenses/:id', () => {
 
         expect(res.status).toBe(200);
         expect(res.body.success).toBe(true);
+    });
+
+    it('leaves the day alone when no date is sent', async () => {
+        authOk();
+        db.query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+
+        await request(app).put('/api/expenses/1').set(authHeader()).send({ amount: 60 });
+
+        const update = db.query.mock.calls.find(([sql]) => sql.includes('UPDATE expenses'));
+        expect(update[0]).not.toMatch(/created_at/);
+    });
+
+    it('moves an expense to a past day', async () => {
+        authOk();
+        db.query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+        const day = new Date(`${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' })}T00:00:00Z`);
+        day.setUTCDate(day.getUTCDate() - 2);
+        const iso = day.toISOString().slice(0, 10);
+
+        const res = await request(app).put('/api/expenses/1').set(authHeader()).send({ amount: 60, date: iso });
+
+        expect(res.status).toBe(200);
+        const update = db.query.mock.calls.find(([sql]) => sql.includes('UPDATE expenses'));
+        expect(update[0]).toMatch(/created_at = \?/);
+        expect(update[1]).toEqual([60, 'ILS', null, null, 'web', iso, '1', expect.anything()]);
+    });
+
+    it('rejects a future date on update', async () => {
+        authOk();
+        const res = await request(app).put('/api/expenses/1').set(authHeader())
+            .send({ amount: 60, date: '2999-01-01' });
+
+        expect(res.status).toBe(400);
+        expect(db.query.mock.calls.some(([sql]) => sql.includes('UPDATE expenses'))).toBe(false);
     });
 
     it('returns 404 for expense not owned by user', async () => {

@@ -16,6 +16,7 @@ import Loans from './pages/Loans';
 import Layout from './components/Layout';
 import { I18nProvider } from './context/I18nContext';
 import { SettingsProvider } from './context/SettingsContext';
+import { ConfirmProvider } from './context/ConfirmContext';
 
 // Attempts silent Google re-auth when no token in storage (e.g. iOS ITP cleared it)
 function AutoGoogleAuth() {
@@ -79,6 +80,7 @@ export default function App() {
           <I18nProvider>
             {/* Inside AuthProvider: the settings fetch is authenticated. */}
             <SettingsProvider>
+            <ConfirmProvider>
             <BrowserRouter>
               <Routes>
               <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
@@ -96,6 +98,7 @@ export default function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
             </BrowserRouter>
+            </ConfirmProvider>
             </SettingsProvider>
           </I18nProvider>
         </ThemeProvider>

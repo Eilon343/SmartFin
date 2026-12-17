@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useI18n } from '../context/I18nContext';
 import { useSettings } from '../context/SettingsContext';
-import { currentCycle } from '../lib/cycle';
+import { currentCycle, cycleRangeLabel, dayIndexIn, resolveCycle } from '../lib/cycle';
 import api from '../api/client';
 import Icon from '../components/ui/Icon';
 import ProgressBar, { pct, tone } from '../components/ui/ProgressBar';
@@ -9,55 +9,28 @@ import PageHeader from '../components/ui/PageHeader';
 import Drawer from '../components/ui/Drawer';
 import Modal from '../components/ui/Modal';
 import Toast from '../components/ui/Toast';
+import { errorToast } from '../components/ui/toastTone';
 import Sk from '../components/ui/Skeleton';
+import { money as fmt } from '../lib/money';
+import { catIcon, catColor, TONE_COLOR } from '../lib/categories';
 
-const CAT_COLORS = [
-  '#f59e0b','#60a5fa','#a78bfa','#f472b6','#34d399','#fb7185',
-  '#22d3ee','#94a3b8','#facc15','#818cf8','#4ade80','#f97316',
-];
-
-const CAT_ICONS_MAP = {
-  food: 'utensils-crossed', groceries: 'utensils-crossed', restaurant: 'wine',
-  transport: 'car', transit: 'car', home: 'house', housing: 'house',
-  utilities: 'zap', leisure: 'wine', entertainment: 'tv',
-  health: 'heart-pulse', medical: 'heart-pulse', shopping: 'shopping-bag',
-  kids: 'baby', misc: 'package', other: 'package',
-  clothing: 'shirt', education: 'graduation-cap', travel: 'plane',
-  gym: 'dumbbell', sports: 'dumbbell', pets: 'paw-print',
-};
-
-function catIcon(name) {
-  const key = name?.toLowerCase().replace(/[^a-z]/g, '');
-  for (const [k, v] of Object.entries(CAT_ICONS_MAP)) {
-    if (key?.includes(k)) return v;
-  }
-  return 'tag';
-}
-
-function fmt(n) {
-  return `\u200E₪${Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: 0 })}\u200E`;
-}
 
 function formatDate(isoOrDateStr, lang) {
   const d = new Date(isoOrDateStr);
   return d.toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'short', day: '2-digit' });
 }
 
-function CategoryCard({ budget, color, icon, onOpen }) {
-  const { lang, t } = useI18n();
+function CategoryCard({ budget, color, icon, onOpen, cycleDay, cycleDays }) {
+  const { t } = useI18n();
   const hasLimit = !budget.no_budget && budget.effective_limit != null;
   const p = hasLimit ? pct(budget.spent, budget.effective_limit) : 0;
   const toneVal = tone(p);
-  const colorMap = { ok: 'var(--emerald)', warn: 'var(--amber)', over: 'var(--rose)' };
+  const colorMap = TONE_COLOR;
   const over = hasLimit && budget.spent > budget.effective_limit;
-  
-  const today = new Date();
-  const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
-  const currentDay = today.getDate();
 
   return (
-    <div className="card card-pad cat-card focusable" tabIndex={0} onClick={onOpen}
-         onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onOpen()}>
+    <div className="card card-pad cat-card focusable" role="button" aria-haspopup="dialog" tabIndex={0} onClick={onOpen}
+         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
       <div className="between">
         <div className="row" style={{ gap: 12 }}>
           <div className="cat-icon" style={{ color }}>
@@ -65,8 +38,8 @@ function CategoryCard({ budget, color, icon, onOpen }) {
           </div>
           <div className="stack">
             <div style={{ fontWeight: 600, fontSize: 14 }}>{t(budget.category) || budget.category}</div>
-            <div className="muted-2" style={{ fontSize: 11 }}>
-              {hasLimit ? `${Math.round(p)}% ${t('dash_used')}${over ? ` · ${t('dash_over_budget')}` : ''}` : t('dash_no_budget')}
+            <div className={hasLimit ? 'muted-2' : 'cat-set-budget'} style={{ fontSize: 12 }}>
+              {hasLimit ? `${Math.round(p)}% ${t('dash_used')}${over ? ` · ${t('dash_over_budget')}` : ''}` : t('cat_set_budget')}
             </div>
           </div>
         </div>
@@ -80,12 +53,14 @@ function CategoryCard({ budget, color, icon, onOpen }) {
         {hasLimit && <ProgressBar value={budget.spent} max={budget.effective_limit} />}
         {hasLimit && (
           <div className="between" style={{ marginTop: 8 }}>
-            <span className="meta-label" style={{ color: colorMap[toneVal], textTransform: 'uppercase' }} dir="ltr">
+            <span style={{ color: colorMap[toneVal], fontSize: 13, fontWeight: 600 }}>
               {over ? t('dash_over_by') + ' ' + fmt(budget.spent - budget.effective_limit) : fmt(budget.remaining) + ' ' + t('dash_left')}
             </span>
-            <span className="muted" style={{ fontSize: 11, fontWeight: 500 }}>
-              {t('sub_day')} {currentDay} / {daysInMonth}
-            </span>
+            {cycleDay > 0 && (
+              <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>
+                {t('sub_day')} {cycleDay} / {cycleDays}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -152,9 +127,9 @@ function CategoryDrawer({ budget, color, icon, expenses, onClose, onBudgetSaved 
                 <button type="button" className="btn ghost icon" onClick={() => setEditing(false)}><Icon name="x" size={14} /></button>
               </div>
               <div className="field">
-                <label>{t('dash_monthly_limit')}</label>
-                <input className="input mono" type="number" step="1" min="1" autoFocus
-                  value={limitVal} onChange={e => setLimitVal(e.target.value)} placeholder="e.g. 2000" />
+                <label htmlFor="cat-dash-monthly-limit">{t('dash_monthly_limit')}</label>
+                <input id="cat-dash-monthly-limit" className="input mono" type="number" step="1" min="1" autoFocus
+                  value={limitVal} onChange={e => setLimitVal(e.target.value)} placeholder="2000" />
               </div>
               <label className="row" style={{ gap: 8, cursor: 'pointer', fontSize: 13 }}>
                 <input type="checkbox" checked={carryOver} onChange={e => setCarryOver(e.target.checked)} />
@@ -215,7 +190,7 @@ function CategoryDrawer({ budget, color, icon, expenses, onClose, onBudgetSaved 
               <div key={e.expense_id} className="between" style={{ padding: '12px 0', borderBottom: '1px solid var(--row-divider)' }}>
                 <div className="stack">
                   <span style={{ fontSize: 13.5, fontWeight: 500 }}>{t(e.description || e.category_name) || e.description || e.category_name}</span>
-                  <span className="muted-2" style={{ fontSize: 11 }}>{formatDate(e.created_at, lang)}</span>
+                  <span className="muted-2" style={{ fontSize: 12 }}>{formatDate(e.created_at, lang)}</span>
                 </div>
                 <span className="mono tnum" style={{ fontWeight: 600 }} dir="ltr">−{fmt(e.amount)}</span>
               </div>
@@ -245,8 +220,8 @@ function NewCategoryModal({ open, onClose, onSave }) {
           <button type="button" className="btn ghost icon" onClick={onClose}><Icon name="x" size={16} /></button>
         </div>
         <div className="field">
-          <label>{t('cat_name')}</label>
-          <input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t('cat_eg_name')} />
+          <label htmlFor="cat-cat-name">{t('cat_name')}</label>
+          <input id="cat-cat-name" className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t('cat_eg_name')} />
         </div>
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" className="btn" onClick={onClose}>{t('common_cancel')}</button>
@@ -268,6 +243,7 @@ export default function Categories() {
   const [openBudget, setOpenBudget] = useState(null);
   const [newCatOpen, setNewCatOpen] = useState(false);
   const [toast, setToast] = useState('');
+  const [showIdle, setShowIdle] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -288,12 +264,33 @@ export default function Categories() {
       setToast(`${t('cat_toast_cre')} "${name}"`);
       load();
     } catch (err) {
-      setToast(err.response?.data?.error || t('cat_err_cre'));
+      setToast(errorToast(err.response?.data?.error || t('cat_err_cre')));
     }
   };
 
-  const totalBudget = budgets.reduce((s, b) => s + (b.effective_limit ?? 0), 0);
+  // Spend is compared only with the limits that exist: putting an unbudgeted category's
+  // spending against the sum of other categories' limits showed a full red bar beside
+  // "0 over budget". Unbudgeted spending is reported on its own line instead.
+  const isBudgeted = (b) => !b.no_budget && b.effective_limit != null && b.effective_limit > 0;
+  const budgeted = budgets.filter(isBudgeted);
+  const totalBudget = budgeted.reduce((s, b) => s + b.effective_limit, 0);
+  const budgetedSpent = budgeted.reduce((s, b) => s + b.spent, 0);
   const totalSpent = budgets.reduce((s, b) => s + b.spent, 0);
+  const unbudgetedSpent = totalSpent - budgetedSpent;
+  const overCount = budgeted.filter(b => b.spent > b.effective_limit).length;
+  // "Close to the limit" is 80–100%: an over-budget category is counted once, as over.
+  const riskCount = budgeted.filter(b => b.spent <= b.effective_limit && pct(b.spent, b.effective_limit) >= 80).length;
+  // Order by what needs attention: budgeted categories by % used, then unbudgeted ones by
+  // what was spent. Categories with no budget and nothing spent this cycle fold away.
+  const byRisk = [...budgeted].sort((a, b) => pct(b.spent, b.effective_limit) - pct(a.spent, a.effective_limit));
+  const unbudgetedActive = budgets.filter(b => !isBudgeted(b) && b.spent > 0).sort((a, b) => b.spent - a.spent);
+  const idle = budgets.filter(b => !isBudgeted(b) && !(b.spent > 0))
+    .sort((a, b) => (t(a.category) || a.category).localeCompare(t(b.category) || b.category, lang));
+  const shown = [...byRisk, ...unbudgetedActive, ...(showIdle ? idle : [])];
+  const cycle = resolveCycle(month, settings);
+  const cycleDay = dayIndexIn(cycle, new Date(), settings);
+  const cycleName = new Date(`${month}-01T00:00:00`).toLocaleString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'long', year: 'numeric' });
+  const cycleRange = cycleRangeLabel(month, settings, lang);
 
   if (loading) return (
     <div className="view-enter">
@@ -340,40 +337,55 @@ export default function Categories() {
 
       {totalSpent > 0 && (
         <div className="card card-pad-lg" style={{ marginBottom: 20 }}>
-          <div className="between" style={{ marginBottom: 12 }}>
-            <span className="meta-label">{t('cat_all')} — {new Date().toLocaleString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'long', year: 'numeric' })}</span>
-            <span className="mono tnum" style={{ fontSize: 14 }} dir="ltr">
-              <span style={{ fontWeight: 700 }}>{fmt(totalSpent)}</span>
+          <div className="between" style={{ marginBottom: 12, gap: 12, flexWrap: 'wrap' }}>
+            <span className="stack">
+              <span style={{ fontWeight: 600, fontSize: 15 }}>
+                {totalBudget > 0 ? t('cat_budgeted_spend') : t('cat_all')} · {cycleName}
+              </span>
+              {cycleRange && <span className="muted" style={{ fontSize: 13 }}>{cycleRange}</span>}
+            </span>
+            <span className="mono tnum" style={{ fontSize: 15 }} dir="ltr">
+              <span style={{ fontWeight: 700 }}>{fmt(totalBudget > 0 ? budgetedSpent : totalSpent)}</span>
               {totalBudget > 0 && <span className="muted"> / {fmt(totalBudget)}</span>}
             </span>
           </div>
-          {totalBudget > 0 && <ProgressBar value={totalSpent} max={totalBudget} height={8} />}
+          {totalBudget > 0 && <ProgressBar value={budgetedSpent} max={totalBudget} height={8} />}
           {totalBudget > 0 && (
-            <div className="row" style={{ marginTop: 12, gap: 16, flexWrap: 'wrap' }}>
-              <span className="muted" style={{ fontSize: 12 }}>
-                {budgets.filter(b => b.effective_limit && b.spent > b.effective_limit).length} {t('cat_over_risk')}
-                {budgets.filter(b => b.effective_limit && pct(b.spent, b.effective_limit) >= 80).length} {t('cat_at_risk')}
+            <div className="row" style={{ marginTop: 12, gap: 16, flexWrap: 'wrap', fontSize: 13 }}>
+              <span className="muted">
+                {t('cat_over_n').replace('{n}', overCount)} · {t('cat_risk_n').replace('{n}', riskCount)}
               </span>
+              {unbudgetedSpent > 0 && (
+                <span className="muted">{t('cat_unbudgeted').replace('{amount}', fmt(unbudgetedSpent))}</span>
+              )}
             </div>
           )}
         </div>
       )}
 
       <div className="grid grid-3">
-          {budgets.map((b, i) => (
+          {shown.map((b) => (
             <CategoryCard
               key={b.budget_id ?? b.category}
               budget={b}
-              color={CAT_COLORS[i % CAT_COLORS.length]}
+              color={catColor(b.category)}
               icon={catIcon(b.category)}
-              onOpen={() => setOpenBudget({ budget: b, color: CAT_COLORS[i % CAT_COLORS.length], icon: catIcon(b.category), key: b.budget_id ?? b.category })}
+              cycleDay={cycleDay}
+              cycleDays={cycle.days}
+              onOpen={() => setOpenBudget({ budget: b, color: catColor(b.category), icon: catIcon(b.category), key: b.budget_id ?? b.category })}
             />
           ))}
-          <div className="card card-pad empty-card focusable" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', border: '1px dashed var(--line-2)', background: 'transparent', minHeight: 140 }} onClick={() => setNewCatOpen(true)}>
-            <Icon name="plus" size={24} color="var(--text-3)" />
-            <span className="muted" style={{ marginTop: 8, fontSize: 13 }}>{t('cat_new')}</span>
-          </div>
+          <button type="button" className="card card-pad cat-new-card" onClick={() => setNewCatOpen(true)}>
+            <Icon name="plus" size={22} color="var(--text-2)" />
+            <span>{t('cat_new')}</span>
+          </button>
         </div>
+      {idle.length > 0 && (
+        <button type="button" className="btn ghost cat-idle-toggle" aria-expanded={showIdle} onClick={() => setShowIdle(v => !v)}>
+          <Icon name={showIdle ? 'chevron-up' : 'chevron-down'} size={14} />
+          {t(showIdle ? 'cat_idle_hide' : 'cat_idle_show').replace('{n}', idle.length)}
+        </button>
+      )}
 
       {openBudget && (
         <CategoryDrawer

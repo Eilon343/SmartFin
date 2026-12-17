@@ -170,8 +170,10 @@ fire while someone is scrolling the body copy; RTL mirrors it). A tour is a page
 `${prefix}_${key}_title` / `_body` keys and nothing else. Keep them sharing the deck: the
 moment one is restyled alone they stop matching.
 
-- **What's-new** (`WhatsNewModal`) is per-browser, keyed to a feature version in
-  `lib/whatsNew.js`. Right for a release announcement.
+- **What's-new** is per-browser, keyed to a feature version in `lib/whatsNew.js`. It is
+  announced by a dismissible banner above the page (`.news-banner` in `Layout.jsx`), not by
+  opening the tour; the banner's "How it works" opens `WhatsNewModal`. Dismissing either
+  marks the version seen.
 - **Welcome** (`WelcomeModal`) is per-ACCOUNT, via `users.onboarded_at` (migration 011) —
   an introduction to the app should happen once ever, not once per device. Migration 011
   backfills every pre-existing user so nobody is introduced to an app they already use;
@@ -207,16 +209,51 @@ iOS/macOS chrome — this is a responsive React PWA). Apply these to any new/cha
   `--text-3`-class captions and any colored text-on-color combo (e.g. white on `--emerald`)
   against `[data-theme="dark"]` and `[data-theme="light"]` in `index.css` before shipping. Don't
   eyeball it — compute the ratio.
-- **Minimum text size**: 11px on mobile, 10px on desktop. Nothing smaller, including badges/chips
-  and the bottom-nav labels.
-- **Tap targets**: default 44×44 on mobile, 28×28 absolute floor. Row-action icon buttons
-  (edit/delete/pause) should be ≥40×40 on mobile, or hidden behind a safer affordance the way
-  `.sub-row-edit`/`.sub-row-delete` already do via the `max-width: 880px` media query.
-- **Icon-only buttons**: pair `title` with an explicit `aria-label` (see the FAB in
-  `Layout.jsx` for the pattern) — `title` alone doesn't surface on touch.
-- **Color**: never encode state (over-budget, trend direction, etc.) in color alone — pair it
-  with an icon or explicit text, as the existing trend chips and progress-bar remaining-amount
-  labels already do. Keep that pattern for new indicators.
+- **Minimum text size**: 12px (`--fs-xs`) everywhere, badges and chart axes included. Inputs
+  are 16px so iOS does not zoom on focus.
+- **Tap targets**: 44×44 on touch. Row icon buttons use `.row-icon-btn` (36px, 44px on
+  `pointer: coarse`). If a row has no room for its actions on a phone, make the row itself open
+  an edit dialog that holds them (Expenses, Subscriptions) rather than hiding them outright.
+- **Icon-only buttons**: `aria-label` naming the item (`Delete: Netflix`), plus `title`.
+- **Color**: never encode state (over-budget, trend direction, etc.) in color alone. Pair it
+  with an icon or text. Budget tone comes from `budgetTone()`/`TONE_COLOR` in `lib/categories.js`.
+
+### Tokens and type (`index.css` `:root`)
+- Type: Inter Variable (Latin), Noto Sans Hebrew Variable, JetBrains Mono Variable for figures;
+  self-hosted via `@fontsource-variable` in `main.jsx`. No Google Fonts import.
+- Scale: `--fs-xs..2xl` = 12/14/16/20/28/44. Spacing `--sp-1..7`, radii `--r-sm/md/lg`.
+- Color: use the theme tokens (`--text-0..3`, `--emerald`, `--amber`, `--rose`, `--indigo`,
+  `--input-border`, `--emerald-btn`, `--danger-btn`), and `catColor(name)` (`--cat-1..8`) for
+  categories. No hex literals in components; no gradients or glow.
+- Brand: `components/ui/BrandMark.jsx` (from `docs/brand/`). PWA icons regenerate with
+  `npm run generate-pwa-assets` from `public/icon.svg`.
+
+### Money and right-to-left
+- Format every amount with `money()` / `moneySigned()` from `lib/money.js` (LRM-marked, U+2212
+  minus). No per-page `fmt` helpers.
+- Never put `dir="ltr"` on a block element: it pins the block to the left in Hebrew. Use the
+  marked string, or wrap inline pieces in `<bdi dir="ltr">`.
+- Use logical properties (`margin-inline-start`, `inset-inline-end`, `text-align: start/end`).
+  Directional icons (chevrons, arrows) flip automatically in `Icon.jsx`; pass `noFlip` to opt out.
+- Every string goes through `t()` with an `en` and a `he` entry; keep the two tables at parity.
+
+### Shared primitives (`components/ui/`, `context/`)
+- `PageHeader` (title, sub, `actions` for the page's one primary Add button: one Add per page).
+- `PeriodPicker` for recent-cycle tabs; the `.period-select` dropdown for long ranges.
+- `EmptyState` for empty, no-match and load-error states (`tone="error"` for failures; never
+  show a failed load as empty data).
+- `useConfirm()` (ConfirmContext) instead of `window.confirm`; destructive deletes in lists
+  prefer a toast with Undo (see Expenses).
+- `Modal`/`Drawer`/`BottomSheet` share `useDialogFocus` (focus in, Escape, focus back).
+- `Toast` accepts `{ text, tone, action }`; error toasts via `errorToast()` in `toastTone.js`.
+- `.form-error` for inline form errors, `.exp-summary` for the one-line page summary.
+
+### Navigation
+- Sidebar groups: Overview (Dashboard, Insights), Money in and out (Expenses, Income,
+  Categories, Subscriptions), Saving and debt (Savings, Loans); Settings pinned at the bottom.
+  Theme and sign-out live in Settings only.
+- Phone: docked tab bar Home, Expenses, Log, Insights, More (More opens the grouped drawer).
+  No FAB, no hamburger.
 
 ## Conventions
 

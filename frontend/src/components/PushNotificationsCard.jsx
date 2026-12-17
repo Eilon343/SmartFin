@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useI18n } from '../context/I18nContext';
 import Icon from './ui/Icon';
 import Toast from './ui/Toast';
+import { errorToast } from './ui/toastTone';
 import { getPushSupport, getPushSubscription, enablePush, disablePush, sendTestPush } from '../lib/push';
 
 export default function PushNotificationsCard() {
@@ -47,7 +48,7 @@ export default function PushNotificationsCard() {
       await sendTestPush();
       setToast(t('settings_push_test_sent'));
     } catch (err) {
-      setToast(err.response?.data?.error || t('settings_push_test_failed'));
+      setToast(errorToast(err.response?.data?.error || t('settings_push_test_failed')));
     } finally {
       setTesting(false);
     }
