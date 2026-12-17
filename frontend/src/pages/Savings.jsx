@@ -98,7 +98,7 @@ function ContributeModal({ open, goal, onClose, onSubmit, t }) {
 
         <div className="field">
           <label htmlFor="sav-dash-amt-add">{t('dash_amt_add')}</label>
-          <input id="sav-dash-amt-add" className="input mono" type="number" step="1" autoFocus value={amt}
+          <input id="sav-dash-amt-add" className="input mono" type="number" step="0.01" min="0.01" inputMode="decimal" autoFocus value={amt}
             onChange={(e) => setAmt(e.target.value)} placeholder="500" />
         </div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} dir="ltr">

@@ -232,7 +232,7 @@ function SavingsCard({ goals, onContribute, onEdit, onNew }) {
       <div className="between" style={{ marginBottom: 16 }}>
         <h3 className="h2">{t('dash_savings_goals')}</h3>
         <div className="row" style={{ gap: 8 }}>
-          <span className="chip idg"><Icon name="piggy-bank" size={11} /> {goals.length} {t('dash_active')}</span>
+          <span className="chip idg"><Icon name="piggy-bank" size={11} /> {goals.length === 1 ? t('dash_active_one') : `${goals.length} ${t('dash_active')}`}</span>
           <button className="btn ghost" style={{ height: 26, fontSize: 12, padding: '0 10px' }} onClick={onNew}>
             <Icon name="plus" size={12} /> {t('common_new')}
           </button>
@@ -296,11 +296,11 @@ function ContributeModal({ open, goal, onClose, onSubmit }) {
         </div>
         <Ring value={goal.saved_amount} max={goal.target_amount} color={color} size={120} stroke={10} />
         <div className="muted" style={{ textAlign: 'center', fontSize: 13 }}>
-          {fmt(goal.saved_amount)} of {fmt(goal.target_amount)} ({Math.round(pct(goal.saved_amount, goal.target_amount))}%)
+          <bdi dir="ltr">{fmt(goal.saved_amount)} / {fmt(goal.target_amount)}</bdi> ({Math.round(pct(goal.saved_amount, goal.target_amount))}%)
         </div>
         <div className="field">
           <label htmlFor="dash-dash-amt-add">{t('dash_amt_add')}</label>
-          <input id="dash-dash-amt-add" className="input mono" type="number" step="1" autoFocus value={amt} onChange={(e) => setAmt(e.target.value)} placeholder="500" />
+          <input id="dash-dash-amt-add" className="input mono" type="number" step="0.01" min="0.01" inputMode="decimal" autoFocus value={amt} onChange={(e) => setAmt(e.target.value)} placeholder="500" />
         </div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           {[100, 250, 500, 1000].map(v => (
@@ -349,7 +349,7 @@ function SubscriptionsMini({ subs, onTogglePause }) {
       <div className="between" style={{ marginBottom: 14 }}>
         <div className="stack">
           <h3 className="h2">{t('nav_subscriptions')}</h3>
-          <span className="muted" style={{ fontSize: 12 }}>{activeSubs.length} {t('dash_active_mo')}</span>
+          <span className="muted" style={{ fontSize: 12 }}>{activeSubs.length === 1 ? t('dash_active_mo_one') : `${activeSubs.length} ${t('dash_active_mo')}`}</span>
         </div>
         <span className="chip idg"><Icon name="repeat" size={11} /> {fmt(total, 0)}{t('dash_mo')}</span>
       </div>
@@ -359,15 +359,15 @@ function SubscriptionsMini({ subs, onTogglePause }) {
             <div style={{ width: 36, height: 36, borderRadius: 9, background: 'var(--hover-bg-2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Icon name={subIcon(s.name)} size={15} color="var(--text-1)" />
             </div>
-            <div className="stack" style={{ opacity: s.paused ? 0.6 : 1, flex: 1, minWidth: 0 }}>
+            <div className="stack" style={{ flex: 1, minWidth: 0 }}>
               <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                <span style={{ fontWeight: 500, fontSize: 14, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={s.name}>{s.name}</span>
+                <span style={{ fontWeight: 500, fontSize: 14, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: s.paused ? 'var(--text-2)' : undefined }} title={s.name}>{s.name}</span>
               </div>
               <span className="muted-2" style={{ fontSize: 12 }}>
                 {s.paused ? <><Icon name="pause" size={11} /> {t('sub_paused')}</> : <>{t('dash_next_on')} {lang === 'he' ? s.day_of_month : ordinal(s.day_of_month)}</>}
               </span>
             </div>
-            <span className="mono tnum" style={{ fontSize: 13, opacity: s.paused ? 0.6 : 1 }}>{fmt(s.amount, s.amount % 1 ? 2 : 0)}</span>
+            <span className="mono tnum" style={{ fontSize: 13, color: s.paused ? 'var(--text-2)' : undefined }}>{fmt(s.amount, s.amount % 1 ? 2 : 0)}</span>
             <button
               className="btn ghost icon"
               style={{ width: 40, height: 40, color: 'var(--text-1)' }}
@@ -458,7 +458,7 @@ function RecurringCard({ recurring, aheadThisCycle }) {
             <Link to={p.to} className="rec-row">
               <Icon name={p.icon} size={16} color="var(--text-2)" />
               <span className="rec-row-label">{p.label}</span>
-              <span className="muted-2 rec-row-count">{p.count} {t('dash_active')}</span>
+              <span className="muted-2 rec-row-count">{p.count === 1 ? t('dash_active_one') : `${p.count} ${t('dash_active')}`}</span>
               <span className="mono tnum" dir="ltr">{fmt(p.amount, 0)}</span>
             </Link>
           </li>
@@ -638,8 +638,8 @@ function NetPosition({ pnl, expenses }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 40, alignItems: 'center' }} className="np-grid">
 
         <div className="stack" style={{ gap: 16 }}>
-          <div className="row" style={{ gap: '6px 10px', flexWrap: 'wrap', textTransform: 'uppercase', fontSize: 12, fontWeight: 700, letterSpacing: 0.5, color: 'var(--text-2)' }}>
-            <span>{t('dash_net_pos')} — {currMonthName} {currYear}</span>
+          <div className="row" style={{ gap: '6px 10px', flexWrap: 'wrap', fontSize: 13, fontWeight: 600, color: 'var(--text-2)' }}>
+            <span>{t('dash_net_pos')} · {currMonthName} {currYear}</span>
             {isLive && (
               <span className="chip" style={{ background: 'var(--hover-bg-2)', color: 'var(--text-1)', textTransform: 'none', fontWeight: 600 }}>
                 <Icon name="wallet" size={11} /> {t('dash_live')}
@@ -718,9 +718,9 @@ function NetPosition({ pnl, expenses }) {
         </div>
 
         <div className="stack" style={{ gap: 16, height: '100%', justifyContent: 'space-between' }}>
-          <div className="between" style={{ flexWrap: 'wrap', gap: '6px 10px', textTransform: 'uppercase', fontSize: 12, fontWeight: 700, letterSpacing: 0.5, color: 'var(--text-2)' }}>
+          <div className="between" style={{ flexWrap: 'wrap', gap: '6px 10px', fontSize: 13, fontWeight: 600, color: 'var(--text-2)' }}>
             <span>{t('dash_trend')}</span>
-            <span className="chip idg" style={{ textTransform: 'none', fontWeight: 600 }}>
+            <span className="chip idg" style={{ fontWeight: 600 }}>
               <span dir="ltr">{fmt(pnl.total_expenses)}</span> {t('dash_spent')}
             </span>
           </div>
@@ -754,7 +754,7 @@ function IncomeCard({ income }) {
           <div className="row" style={{ gap: 8 }}>
             <span className="dot" style={{ background: 'var(--emerald)' }} />
             <span style={{ fontWeight: 500 }}>{t('dash_fixed')}</span>
-            <span className="muted" style={{ fontSize: 12 }}>· {income.fixed.length} {t('dash_sources')}</span>
+            <span className="muted" style={{ fontSize: 12 }}>· {income.fixed.length === 1 ? t('dash_source_one') : `${income.fixed.length} ${t('dash_sources')}`}</span>
           </div>
           <span className="mono tnum" style={{ fontWeight: 600 }}>{fmt(income.fixed_total)}</span>
         </div>
@@ -773,7 +773,7 @@ function IncomeCard({ income }) {
               <div className="row" style={{ gap: 8 }}>
                 <span className="dot" style={{ background: 'var(--indigo)' }} />
                 <span style={{ fontWeight: 500 }}>{t('dash_variable')}</span>
-                <span className="muted" style={{ fontSize: 12 }}>· {income.variable.length} {t('dash_sources')}</span>
+                <span className="muted" style={{ fontSize: 12 }}>· {income.variable.length === 1 ? t('dash_source_one') : `${income.variable.length} ${t('dash_sources')}`}</span>
               </div>
               <span className="mono tnum" style={{ fontWeight: 600 }}>{fmt(income.variable_total)}</span>
             </div>
@@ -1083,7 +1083,7 @@ export default function Dashboard() {
       )}
 
       <PageHeader
-        title={t(today.getHours() < 12 ? 'dash_morning' : today.getHours() < 18 ? 'dash_afternoon' : 'dash_evening')}
+        title={t('nav_dashboard')}
         sub={isCurrentMonth
           ? `${today.toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { weekday: 'long', month: 'long', day: 'numeric' })} · ${daysLeft} ${t('dash_days_left')}`
           : new Date(selY, selM - 1, 1).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'long', year: 'numeric' })}

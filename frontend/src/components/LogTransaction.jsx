@@ -175,7 +175,8 @@ export default function LogTransaction({ open, onClose, onSaved }) {
                   {t(n === 0 ? 'log_today' : 'log_yesterday')}
                 </button>
               ))}
-              <label className={`log-chip log-date-pick ${day < daysAgo(1) ? 'on' : ''}`}>
+              <label className={`log-chip log-date-pick ${day < daysAgo(1) ? 'on' : ''}`}
+                onClick={e => { try { e.currentTarget.querySelector('input').showPicker?.(); } catch { /* not allowed here: typing still works */ } }}>
                 <Icon name="calendar" size={14} />
                 <span className="sr-only">{t('log_other_day')}</span>
                 <input type="date" value={day} max={daysAgo(0)} min={daysAgo(366)}

@@ -16,7 +16,7 @@ export function ThemeProvider({ children }) {
     // The system status bar / title bar takes this colour. index.html hard-codes the dark
     // value, which left a black bar above a white app in light mode.
     document.querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', theme === 'light' ? '#f6f7f9' : '#07090d');
+      ?.setAttribute('content', theme === 'light' ? '#f3f1ec' : '#07090d');
     try { localStorage.setItem('smartfin-theme', theme); } catch (e) {}
   }, [theme]);
 

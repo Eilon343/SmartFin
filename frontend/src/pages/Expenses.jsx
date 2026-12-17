@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useI18n } from '../context/I18nContext';
 import { useSettings } from '../context/SettingsContext';
 import { currentCycle, getCycleOptions } from '../lib/cycle';
@@ -46,10 +47,21 @@ export default function Expenses() {
   const { lang, t } = useI18n();
   const { settings } = useSettings();
   const locale = lang === 'he' ? 'he-IL' : 'en-US';
-  // Derived, not synced — see Dashboard. null means "whatever cycle we are in now", which
-  // is only knowable once the anchor day has loaded.
-  const [picked, setPicked] = useState(null);
-  const month = picked ?? currentCycle(settings);
+  // Period, search, filters and sort live in the URL, so reload, Back and a shared link keep
+  // them. Replace rather than push: typing a search must not add a history entry per key.
+  const [params, setParams] = useSearchParams();
+  const setParam = useCallback((key, value) => {
+    setParams(prev => {
+      const next = new URLSearchParams(prev);
+      if (value) next.set(key, value); else next.delete(key);
+      return next;
+    }, { replace: true });
+  }, [setParams]);
+  // No period in the URL means "whatever cycle we are in now", which is only knowable once
+  // the anchor day has loaded.
+  const periodParam = params.get('period');
+  const month = /^\d{4}-\d{2}$/.test(periodParam || '') ? periodParam : currentCycle(settings);
+  const setPicked = (v) => setParam('period', v === currentCycle(settings) ? '' : v);
   const [expenses, setExpenses] = useState([]);
   const [cats, setCats] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -60,18 +72,30 @@ export default function Expenses() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
 
-  const [query, setQuery] = useState('');
-  const [catFilter, setCatFilter] = useState('');
-  const [srcFilter, setSrcFilter] = useState('');
-  const [sortBy, setSortBy] = useState('date');
+  const query = params.get('q') || '';
+  const catFilter = params.get('cat') || '';
+  const srcFilter = params.get('src') || '';
+  const sortBy = params.get('sort') === 'amount' ? 'amount' : 'date';
+  const setQuery = (v) => setParam('q', v);
+  const setCatFilter = (v) => setParam('cat', v);
+  const setSrcFilter = (v) => setParam('src', v);
+  const setSortBy = (v) => setParam('sort', v === 'amount' ? 'amount' : '');
 
+  // Only the newest request may fill the list: switching November → October quickly must not
+  // let November's slower answer land under October's name.
+  const requestSeq = useRef(0);
+  const [loadedMonth, setLoadedMonth] = useState(null);
   const reload = useCallback(() => {
+    const seq = ++requestSeq.current;
     setLoading(true);
     api.get(`/expenses?month=${month}`)
-      .then(r => { setExpenses(r.data); setLoadError(false); })
-      .catch(() => setLoadError(true))
-      .finally(() => setLoading(false));
+      .then(r => { if (seq === requestSeq.current) { setExpenses(r.data); setLoadedMonth(month); setLoadError(false); } })
+      .catch(() => { if (seq === requestSeq.current) setLoadError(true); })
+      .finally(() => { if (seq === requestSeq.current) setLoading(false); });
   }, [month]);
+  // While another period loads, the old list stays (no jump) but is dimmed and its total
+  // hidden, so it is never read as the new period's.
+  const stale = loadedMonth !== null && loadedMonth !== month && !loadError;
 
   useEffect(() => { reload(); }, [reload]);
   // A save from the shared log sheet (the Log tab, or Add below) lands on this list too.
@@ -105,8 +129,24 @@ export default function Expenses() {
 
   useEffect(() => () => { commitDelete(); }, [commitDelete]);
 
+  // The dialog hands focus back to the row it opened from, but that row is about to vanish,
+  // so focus would fall to the top of the page. Send it to the next row (or the one before).
+  const focusAfterDelete = useRef(null);
+  useEffect(() => {
+    const id = focusAfterDelete.current;
+    if (!id || hiddenId === null) return;
+    focusAfterDelete.current = null;
+    requestAnimationFrame(() => {
+      const el = document.querySelector(`.exp-row[data-id="${id}"]`) || document.querySelector('.exp-page button');
+      el?.focus();
+    });
+  }, [hiddenId]);
+
   function startDelete(expense) {
     if (pending.current) commitDelete();
+    const rows = [...document.querySelectorAll('.exp-row[data-id]')];
+    const at = rows.findIndex(r => r.dataset.id === String(expense.expense_id));
+    focusAfterDelete.current = (rows[at + 1] || rows[at - 1])?.dataset.id ?? 'none';
     setModalOpen(false);
     setHiddenId(expense.expense_id);
     pending.current = { expense, timer: setTimeout(commitDelete, UNDO_MS) };
@@ -221,7 +261,7 @@ export default function Expenses() {
   }
 
   if (loading && expenses.length === 0 && !loadError) return (
-    <div className="view-enter">
+    <div className="view-enter exp-page">
       <Sk width="32%" height={28} style={{ marginBottom: 8 }} />
       <Sk width="52%" height={13} style={{ marginBottom: 24 }} />
       <Sk height={44} radius={10} style={{ marginBottom: 16 }} />
@@ -232,7 +272,7 @@ export default function Expenses() {
   );
 
   return (
-    <div className="view-enter">
+    <div className="view-enter exp-page">
       <PageHeader
         title={t('exp_title')}
         actions={
@@ -250,7 +290,7 @@ export default function Expenses() {
           </select>
           <Icon name="calendar" size={14} color="var(--text-2)" className="period-select-icon" />
         </div>
-        {!loadError && (
+        {!loadError && !stale && (
           <p className="exp-summary">
             <strong className="mono tnum">{money(spent, 2)}</strong> {t('exp_summary_spent')}
             {' · '}{t('exp_summary_count').replace('{n}', count)}
@@ -265,7 +305,7 @@ export default function Expenses() {
             action={<button className="btn primary" onClick={reload}><Icon name="refresh-cw" size={14} /> {t('common_retry')}</button>} />
         </div>
       ) : (
-        <div className="card exp-card">
+        <div className="card exp-card" aria-busy={stale || undefined} style={stale ? { opacity: 0.5, transition: 'opacity .15s' } : undefined}>
           <div className="exp-toolbar" role="search">
             <label className="exp-search">
               <Icon name="search" size={16} color="var(--text-2)" />
@@ -293,7 +333,11 @@ export default function Expenses() {
           {filtered && (
             <div className="exp-filter-note">
               <span>{t('exp_filtered').replace('{n}', visible.length).replace('{amount}', money(filteredSpent, 2))}</span>
-              <button type="button" className="btn ghost" onClick={() => { setQuery(''); setCatFilter(''); setSrcFilter(''); }}>
+              <button type="button" className="btn ghost" onClick={() => setParams(prev => {
+                const next = new URLSearchParams(prev);
+                ['q', 'cat', 'src'].forEach(k => next.delete(k));
+                return next;
+              }, { replace: true })}>
                 {t('exp_clear_filters')}
               </button>
             </div>
@@ -316,7 +360,7 @@ export default function Expenses() {
                   <ul className="exp-rows">
                     {g.items.map(e => (
                       <li key={e.expense_id}>
-                        <button type="button" className="exp-row" onClick={() => openEdit(e)}
+                        <button type="button" className="exp-row" data-id={e.expense_id} onClick={() => openEdit(e)}
                           aria-label={`${t('common_edit')}: ${e.description || t(e.category_name) || t('exp_uncat')}, ${fmt(e.amount)}`}>
                           <span className="exp-row-icon" style={{ color: e.category_name ? catColor(e.category_name) : 'var(--text-2)' }}>
                             <Icon name={catIcon(e.category_name)} size={16} />
