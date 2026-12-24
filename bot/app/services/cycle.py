@@ -20,12 +20,14 @@ the same vectors ``tests/backend/cycle.test.js`` pins the JS one to.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 DEFAULT_ANCHOR = 1
 DEFAULT_SALARY_DAY = 1
 MIN_DAY = 1
 MAX_DAY = 28
+TIME_ZONE = ZoneInfo("Asia/Jerusalem")
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,22 @@ class Cycle:
     last_day: date    # inclusive, for labels
     days: int
     income_month: str
+
+
+def today_local(now: datetime | None = None) -> date:
+    """Today in Israel. The container runs on UTC, where it is still yesterday until 02:00 or 03:00."""
+    return (now or datetime.now(timezone.utc)).astimezone(TIME_ZONE).date()
+
+
+def now_for_sql(now: datetime | None = None) -> str:
+    """The ``created_at`` for something recorded right now. Mirrors cycle.nowForSql in the backend.
+
+    Rows are bucketed by the UTC date of ``created_at``. While that date is still yesterday's in
+    Israel, the row is stamped with the Israeli date instead, so it lands on the right day.
+    """
+    utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    today = today_local(utc)
+    return f"{today} 00:00:00" if utc.date() < today else utc.strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _clamp_day(value, fallback: int) -> int:
@@ -112,7 +130,7 @@ def cycle_key_of_date(at: date, settings: dict | None) -> str:
 
 def current_cycle_key(settings: dict | None, now: date | None = None) -> str:
     """The cycle we are living in right now — the bot's only source of "this period"."""
-    return cycle_key_of_date(now or date.today(), settings)
+    return cycle_key_of_date(now or today_local(), settings)
 
 
 def anchor_shift_days(settings: dict | None) -> int:

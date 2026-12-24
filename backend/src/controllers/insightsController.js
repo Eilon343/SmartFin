@@ -23,6 +23,8 @@ exports.getInsights = async (req, res) => {
     const [y, m] = month.split('-').map(Number);
     const cycle = cy.resolveCycle(month, settings);
     const daysInCycle = cycle.days;
+    // Spent means spent: rows dated ahead are left out here as they are in the P&L.
+    const spentUntil = [cycle.end, cy.addDays(cy.todayISO(), 1)].sort()[0];
     // Shifting a date back by (anchor - 1) days moves the anchor day onto the 1st, so
     // DAY() of the shifted date is the day's index within its own cycle and DATE_FORMAT()
     // of it is that cycle's key. One constant does both jobs.
@@ -55,7 +57,7 @@ exports.getInsights = async (req, res) => {
                    AND created_at >= ?
                    AND created_at < ?
                  GROUP BY category_id`,
-                [user_id, cycle.start, cycle.end]
+                [user_id, cycle.start, spentUntil]
             ),
             db.query(
                 `SELECT category_id, COALESCE(SUM(amount), 0) AS total
@@ -95,7 +97,7 @@ exports.getInsights = async (req, res) => {
                    AND e.created_at < ?
                  GROUP BY d, is_fixed
                  ORDER BY d`,
-                [shift, user_id, cycle.start, cycle.end]
+                [shift, user_id, cycle.start, spentUntil]
             ),
             // Per-category, not a bare SUM. The momentum target is built category by
             // category — budget where the user set one, typical cycle where they did not —
@@ -188,13 +190,13 @@ exports.getInsights = async (req, res) => {
             prev_spent: Math.round((prevMap['null'] || prevMap[null] || 0) * 100) / 100,
             three_mo_avg: Math.round((habits.get(null) || 0) * 100) / 100,
         };
-        if (uncat.spent > 0 || uncat.prev_spent > 0 || uncat.three_mo_avg > 0) by_category.push(uncat);
+        // Refunds can take it below zero, and it still belongs to the total.
+        if (uncat.spent !== 0 || uncat.prev_spent !== 0 || uncat.three_mo_avg !== 0) by_category.push(uncat);
 
         // Daily array — index 0..daysInCycle-1, day 1 being the user's anchor day. Only
         // past/today days are non-null for the live cycle.
-        const today = new Date();
-        const isCurrentCycle = cy.currentCycleKey(settings, today) === month;
-        const todayDay = isCurrentCycle ? cy.dayIndexIn(cycle, today) : daysInCycle;
+        const isCurrentCycle = cy.currentCycleKey(settings) === month;
+        const todayDay = isCurrentCycle ? cy.dayIndexIn(cycle, cy.todayISO()) : daysInCycle;
 
         const dayMap = {};      // everything
         const dayMapVar = {};   // variable only

@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const incomeCycles = require('../services/incomeCycles');
 const cycle = require('../services/cycle');
 
 /**
@@ -61,6 +62,8 @@ exports.updateSettings = async (req, res) => {
 
     try {
         await db.query(`UPDATE users SET ${updates.join(', ')} WHERE user_id = ?`, [...params, user_id]);
+        // Income is filed by cycle, so moving the boundaries moves some of it.
+        await incomeCycles.refreshUser(user_id);
         return exports.getSettings(req, res);
     } catch (err) {
         console.error('updateSettings error:', err);

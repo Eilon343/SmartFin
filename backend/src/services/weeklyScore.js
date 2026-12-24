@@ -123,8 +123,7 @@ function budgetsCoverSpending(weekRows, budgets) {
 /** The message for one user. Throws if a query fails; the caller owns retrying. */
 async function buildUserScore(user, window) {
     const settings = { cycle_anchor_day: user.cycle_anchor_day, salary_day: user.salary_day };
-    const [y, m, d] = window.lastDayISO.split('-').map(Number);
-    const cycleKey = cy.cycleKeyOfDate(new Date(y, m - 1, d), settings);
+    const cycleKey = cy.cycleKeyOfDate(window.lastDayISO, settings);
     const cycle = cy.resolveCycle(cycleKey, settings);
     const lookback = fx.pastMonths(cycleKey, fx.LOOKBACK_MONTHS);
     const lookbackStart = cy.cycleStart(lookback[lookback.length - 1], settings);

@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const { redeemLinkCode } = require('../services/telegramLink');
+const { nowForSql } = require('../services/cycle');
 const exchange = require('../services/exchange');
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
@@ -138,8 +139,8 @@ async function insertExpense(userId, parsed) {
     // written today would be a deletion target for the bot's /clean_applepay, which
     // hunts exactly that source.
     await db.query(
-        'INSERT INTO expenses (user_id, amount, currency, description, category_id, source) VALUES (?, ?, ?, ?, ?, ?)',
-        [userId, parsed.amount, parsed.currency || 'ILS', parsed.merchant, categoryId, 'bot']
+        'INSERT INTO expenses (user_id, amount, currency, description, category_id, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [userId, parsed.amount, parsed.currency || 'ILS', parsed.merchant, categoryId, 'bot', nowForSql()]
     );
     await exchange.settle(userId, parsed.currency);
 }

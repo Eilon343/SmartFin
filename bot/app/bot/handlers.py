@@ -110,22 +110,24 @@ def _format_expense_confirmation(data: dict) -> str:
     return text
 
 
-async def _check_budget_warning(db_manager, user_id: int, category_name: str | None, amount: float) -> str:
+async def _check_budget_warning(db_manager, user_id: int, category_name: str | None, amount: float,
+                                currency: str | None = "ILS") -> str:
     """Returns a warning string if this expense would push the category to >=80% of budget."""
-    if not category_name:
+    # A foreign amount is not in shekels yet, so it cannot be weighed against the limit.
+    if not category_name or (currency or "ILS") != "ILS":
         return ""
     try:
         budget = await db_manager.get_category_budget(user_id, category_name)
         if not budget:
-            return ""
-        limit = budget["monthly_limit"]
-        if limit <= 0:
             return ""
         # The budget bar on the dashboard is scoped to the user's financial cycle, so this
         # warning has to be too — otherwise the bot and the app quote different percentages
         # for the same budget.
         settings = await db_manager.get_cycle_settings(user_id)
         cycle = cycle_svc.resolve_cycle(cycle_svc.current_cycle_key(settings), settings)
+        limit = budget["monthly_limit"] + await db_manager.get_budget_carry(user_id, category_name, cycle)
+        if limit <= 0:
+            return ""
         spent = await db_manager.get_category_spending(user_id, category_name, cycle)
         new_total = spent + amount
         pct = (new_total / limit) * 100
@@ -185,13 +187,23 @@ def register_handlers(dp: Dispatcher, db_manager):
             }
 
         if len(parsed_list) > 1:
+            # One confirmation at a time. Whatever it does not cover is named, because a message
+            # answered with "logged" reads as if all of it was.
+            logged = [p for p in parsed_list if p.get("intent", "log_expense") == "log_expense"]
+            left = [p for p in parsed_list if p not in logged] if len(logged) > 1 else parsed_list[1:]
+            if left:
+                names = "\n".join(
+                    f"• {p.get('amount', '')} {p.get('item') or p.get('source') or p.get('name') or p.get('description') or ''}".rstrip()
+                    for p in left
+                )
+                await message.reply(f"⚠️ Not included below. Please send separately:\n{names}")
             expenses = [p for p in parsed_list if p.get("intent", "log_expense") == "log_expense"]
             if len(expenses) > 1:
                 # Calculate warnings for each
                 for exp in expenses:
                     warning = await _check_budget_warning(
                         db_manager, user_id,
-                        exp.get("category"), float(exp.get("amount") or 0)
+                        exp.get("category"), float(exp.get("amount") or 0), exp.get("currency")
                     )
                     exp["budget_warning"] = warning
                 
@@ -300,7 +312,7 @@ def register_handlers(dp: Dispatcher, db_manager):
         # Default: log_expense
         warning = await _check_budget_warning(
             db_manager, user_id,
-            parsed.get("category"), float(parsed.get("amount") or 0)
+            parsed.get("category"), float(parsed.get("amount") or 0), parsed.get("currency")
         )
         parsed["budget_warning"] = warning
         await state.set_state(ExpenseFlow.pending_confirmation)
@@ -418,7 +430,7 @@ def register_handlers(dp: Dispatcher, db_manager):
         parsed["amount"] = new_amount
         # Re-check budget warning with new amount
         parsed["budget_warning"] = await _check_budget_warning(
-            db_manager, user_id, parsed.get("category"), new_amount
+            db_manager, user_id, parsed.get("category"), new_amount, parsed.get("currency")
         )
         await state.update_data(parsed=parsed)
         await state.set_state(ExpenseFlow.editing_description)
@@ -471,7 +483,7 @@ def register_handlers(dp: Dispatcher, db_manager):
         parsed["category"] = selected
         # Re-check budget warning with new category
         parsed["budget_warning"] = await _check_budget_warning(
-            db_manager, user_id, selected, float(parsed.get("amount") or 0)
+            db_manager, user_id, selected, float(parsed.get("amount") or 0), parsed.get("currency")
         )
         await state.update_data(parsed=parsed)
         await state.set_state(ExpenseFlow.pending_confirmation)
@@ -494,10 +506,10 @@ def register_handlers(dp: Dispatcher, db_manager):
 
         data = await state.get_data()
         parsed = data.get("parsed", {})
-        # `income.month` is the calendar month a salary is FOR, not the cycle it funds —
-        # the same convention the web form uses. The mapping from one to the other is the
-        # user's salary_day, and app.services.cycle.income_month_of owns it.
-        month = datetime.now().strftime("%Y-%m")
+        # It arrived today, so it belongs to the cycle today is in. The calendar month filed a
+        # payment under the next cycle for anyone whose cycle does not start on the 1st.
+        settings = await db_manager.get_cycle_settings(user_id)
+        month = cycle_svc.income_month_of(cycle_svc.current_cycle_key(settings), settings)
 
         success = await db_manager.add_income(
             user_id=user_id,

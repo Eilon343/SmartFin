@@ -276,7 +276,7 @@ describe('import rules (migration 016)', () => {
         const start = syncWindowStart({ last_sync_at: '2026-11-07T07:00:00Z', full_resync_pending: 1 }, now);
         expect(Math.round((now - start.getTime()) / 86400000)).toBe(90);
         const normal = syncWindowStart({ last_sync_at: '2026-11-07T07:00:00Z', full_resync_pending: 0 }, now);
-        expect(Math.round((now - normal.getTime()) / 86400000)).toBe(3);
+        expect(Math.round((now - normal.getTime()) / 86400000)).toBe(45);
     });
 });
 

@@ -512,39 +512,6 @@ function projectVariableExpenses({
 }
 
 /**
- * Projected variable income for the whole month.
- *
- * Replaces `fixed + max(variable_actual, variable_avg)`. That `max` was a floor, not an
- * estimator: late in the month it quietly propped a genuinely bad income month back up to
- * the average, so the forecast could never warn anyone that their income had fallen short.
- * Adding the still-expected remainder instead is the unbiased conditional expectation and
- * lets a weak month read as weak.
- *
- * Adapted from the review's §3.2, which assumes income accrued *by day d* — `income.month`
- * is a `YYYY-MM` column with no day granularity, so there is no `I_d` to read. What we have
- * is everything recorded for the month so far, plus today's date, which is enough.
- *
- * Floored at what has already arrived: a forecast may never show less income than the user
- * has already been paid.
- */
-function projectVariableIncome({
-    receivedToDate,
-    dayIndex,
-    days,
-    historicalMean = 0,
-    startDate,
-    weights,
-}) {
-    const I = Number(receivedToDate) || 0;
-    if (dayIndex >= days) return I;
-    // Income does not follow the spending week — a salary is not likelier on a Friday —
-    // so this stays on plain calendar days rather than the day-of-week weights.
-    void startDate; void weights;
-    const remaining = (days - dayIndex) / days;
-    return Math.max(I, I + (Number(historicalMean) || 0) * remaining);
-}
-
-/**
  * A ±1σ band around the forecast, or nulls when there is not enough history to have a
  * defensible one.
  *
@@ -662,7 +629,6 @@ module.exports = {
     momentumIdeal,
     credibilityWeight,
     projectVariableExpenses,
-    projectVariableIncome,
     forecastRange,
     safeToSpendPerDay,
     weeklyScore,

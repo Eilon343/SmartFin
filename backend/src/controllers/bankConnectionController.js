@@ -2,6 +2,8 @@ const db = require('../config/db');
 const { encrypt } = require('../utils/cryptoUtil');
 const bankCompanies = require('../config/bankCompanies');
 const { requestSyncNow, isSyncQueued } = require('../services/bankSyncScheduler');
+const { normalizeCurrency } = require('../services/exchange');
+const { archiveConnection } = require('../services/importLedger');
 const { classifySyncFailure } = require('../services/syncFailureClassifier');
 
 exports.listCompanies = (_req, res) => {
@@ -110,18 +112,29 @@ exports.triggerSync = async (req, res) => {
 };
 
 exports.deleteConnection = async (req, res) => {
+    // Everything it imported stays in the books, so what was imported has to be remembered:
+    // connecting the same account again would otherwise import it all a second time.
+    const conn = await db.getConnection();
     try {
-        const [result] = await db.query(
-            'DELETE FROM bank_connections WHERE id = ? AND user_id = ?',
+        await conn.beginTransaction();
+        const [[owned] = []] = await conn.query(
+            'SELECT id FROM bank_connections WHERE id = ? AND user_id = ? FOR UPDATE',
             [req.params.id, req.user.user_id]
         );
-        if (result.affectedRows === 0) {
+        if (!owned) {
+            await conn.rollback();
             return res.status(404).json({ error: 'Bank connection not found' });
         }
+        await archiveConnection(conn, owned.id);
+        await conn.query('DELETE FROM bank_connections WHERE id = ? AND user_id = ?', [owned.id, req.user.user_id]);
+        await conn.commit();
         res.json({ deleted: true });
     } catch (err) {
+        await conn.rollback();
         console.error('deleteConnection error:', err);
         res.status(500).json({ error: 'Failed to delete bank connection' });
+    } finally {
+        conn.release();
     }
 };
 
@@ -173,7 +186,7 @@ function shapeBalances(rows) {
             account: String(latest.account_number).replace(/[^0-9]/g, '').slice(-4),
             is_savings: !!Number(latest.is_savings),
             balance: money(latest.balance),
-            currency: latest.currency || 'ILS',
+            currency: normalizeCurrency(latest.currency),
             as_of: latest.synced_at,
             previous: previous ? { date: dayOf(previous.snapshot_date), balance: money(previous.balance) } : null,
             change: previous ? money(latest.balance - previous.balance) : null,
@@ -181,10 +194,21 @@ function shapeBalances(rows) {
         };
     });
     const current = accounts.filter((a) => !a.is_savings);
+    // A total is of shekels. Adding a dollar account to it made 5,000 and 1,000 into 6,000, so
+    // other currencies are totalled apart.
+    const shekels = (list) => list.filter((a) => a.currency === 'ILS');
+    const total = (list) => money(list.reduce((s, a) => s + a.balance, 0));
+    const foreign = {};
+    for (const a of accounts) {
+        if (a.currency !== 'ILS') foreign[a.currency] = money((foreign[a.currency] || 0) + a.balance);
+    }
+    // The OLDEST of the accounts' latest syncs: a total is only as fresh as its stalest part.
+    const times = current.filter((a) => a.as_of != null).sort((a, b) => new Date(a.as_of) - new Date(b.as_of));
     return {
-        current_total: current.length ? money(current.reduce((s, a) => s + a.balance, 0)) : null,
-        savings_total: money(accounts.filter((a) => a.is_savings).reduce((s, a) => s + a.balance, 0)),
-        as_of: current.map((a) => a.as_of).sort().pop() || null,
+        current_total: shekels(current).length ? total(shekels(current)) : null,
+        savings_total: total(shekels(accounts.filter((a) => a.is_savings))),
+        foreign_totals: Object.entries(foreign).map(([currency, balance]) => ({ currency, balance })),
+        as_of: times.length ? times[0].as_of : null,
         accounts,
     };
 }

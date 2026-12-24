@@ -45,3 +45,12 @@ available to SmartFin without changing the scrape.
   Subscriptions as auto-detected.
 - **Issuer category**: now passed to Gemini as a hint; deterministic rules
   (`services/categoryRules.js`) run before Gemini for unambiguous payees.
+- **Late charges**: every sync reads 45 days back, because issuers report some purchases weeks
+  after their date. A completed row the bank later corrects (`importLedger.matchRevisions`)
+  updates the stored one instead of being added beside it.
+- **Reconnecting an account**: what it imported is kept in `bank_import_history`, so the same
+  transactions are recognised and not imported again.
+- **Card settlements** on the bank account are left out only as far as the card feed really
+  covers them (`services/settlements.js`), and come back if the card stops syncing.
+- **Own transfers** (deposits, savings, both halves of a move between connected accounts) are
+  neither income nor spending (`services/ownTransfers.js`).

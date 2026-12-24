@@ -649,63 +649,6 @@ describe('projectVariableExpenses', () => {
     });
 });
 
-// ── projectVariableIncome ────────────────────────────────────────────────────────
-
-describe('projectVariableIncome', () => {
-    const project = (over = {}) => fx.projectVariableIncome({
-        receivedToDate: 0,
-        dayIndex: 15,
-        days: AUG.days,
-        historicalMean: 900,
-        startDate: AUG.start,
-        weights: FLAT,
-        ...over,
-    });
-
-    it('NEVER below what has already arrived', () => {
-        for (const d of [1, 10, 20, 31]) {
-            expect(project({ dayIndex: d, receivedToDate: 5000 })).toBeGreaterThanOrEqual(5000);
-        }
-    });
-
-    it('BIAS FIX: a weak month late on is allowed to read as weak', () => {
-        // The old max(actual, avg) propped this to the full 900 on day 28. It now reports
-        // roughly what actually happened, which is the entire point of the change.
-        const p = project({ dayIndex: 28, receivedToDate: 100, historicalMean: 900 });
-        expect(p).toBeLessThan(300);
-        expect(p).toBeGreaterThanOrEqual(100);
-    });
-
-    it('still expects the average early in the month, when nothing has arrived yet', () => {
-        const p = project({ dayIndex: 1, receivedToDate: 0, historicalMean: 900 });
-        expect(p).toBeGreaterThan(850);
-    });
-
-    it('reports a hot month as hot rather than capping it', () => {
-        const p = project({ dayIndex: 10, receivedToDate: 900, historicalMean: 900 });
-        expect(p).toBeGreaterThan(900);
-    });
-
-    it('equals actuals exactly on the final day', () => {
-        expect(project({ dayIndex: AUG.days, receivedToDate: 742 })).toBe(742);
-    });
-
-    it('returns the historical mean for a day-0 (future month) query', () => {
-        expect(project({ dayIndex: 0, receivedToDate: 0, historicalMean: 900 })).toBeCloseTo(900, 6);
-    });
-
-    it('is finite with no history and no income', () => {
-        const p = project({ receivedToDate: 0, historicalMean: 0 });
-        expect(p).toBe(0);
-    });
-
-    it('decreases smoothly as the month runs out without income arriving', () => {
-        const vals = sweep(d => project({ dayIndex: d, receivedToDate: 0 }));
-        for (let i = 1; i < vals.length; i++) expect(vals[i]).toBeLessThanOrEqual(vals[i - 1]);
-        expect(vals[vals.length - 1]).toBe(0);
-    });
-});
-
 // ── forecastRange ────────────────────────────────────────────────────────────────
 
 describe('forecastRange', () => {
@@ -837,10 +780,8 @@ describe('full P&L scenarios', () => {
     function forecast({ fixedIncome = 0, varIncome = 0, varIncomeMean = 0,
                         fixedSpend = 0, varSpend = 0, varSpendMean = 0, monthsWithData = 3,
                         subs = 0, savings = 0, day = 15 }) {
-        const projIncome = fixedIncome + fx.projectVariableIncome({
-            receivedToDate: varIncome, dayIndex: day, days: AUG.days,
-            historicalMean: varIncomeMean, startDate: AUG.start, weights: FLAT,
-        });
+        // What is still expected on top of what arrived is services/expected.js, tested on its own.
+        const projIncome = fixedIncome + varIncome + varIncomeMean * (AUG.days - day) / AUG.days;
         const projExpenses = fixedSpend + fx.projectVariableExpenses({
             spentToDate: varSpend, dayIndex: day, days: AUG.days,
             historicalMean: varSpendMean, monthsWithData,

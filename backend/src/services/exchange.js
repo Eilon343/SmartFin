@@ -14,7 +14,10 @@ const db = require('../config/db');
  *   subscriptions      today's rate, kept up to date, because the next charge is still ahead
  *
  * A row that cannot be converted (no rate, or a currency the Bank of Israel does not publish)
- * keeps its currency, is shown in it, and is tried again on the next pass.
+ * is PARKED: amount 0, with what was charged kept in original_*. 10,000 baht is not 10,000
+ * shekels, and a total that is missing a row the app points at is better than one that is wrong
+ * without a sign. Parked rows are tried again on every pass, and typing the shekel amount in the
+ * app settles one for good.
  */
 
 // The Bank of Israel's public series of representative rates. Only a currency code and dates
@@ -131,7 +134,7 @@ const TABLES = {
     expenses: { pk: 'expense_id', day: "DATE_FORMAT(created_at, '%Y-%m-%d')" },
     income: {
         pk: 'income_id',
-        day: `IF(DATE_FORMAT(created_at, '%Y-%m') = month, DATE_FORMAT(created_at, '%Y-%m-%d'),
+        day: `IF(counted_on IS NOT NULL OR DATE_FORMAT(created_at, '%Y-%m') = month, DATE_FORMAT(created_at, '%Y-%m-%d'),
                  DATE_FORMAT(LAST_DAY(CONCAT(month, '-01')), '%Y-%m-%d'))`,
     },
     subscriptions: { pk: 'subscription_id', day: null },
@@ -139,31 +142,33 @@ const TABLES = {
 
 async function convertTable(table, userId, now) {
     const { pk, day } = TABLES[table];
-    // Currencies that can never convert are left out, so they cannot fill the batch.
-    const known = ['ILS', ...SUPPORTED, ...Object.keys(ALIASES)];
+    // Parked rows whose currency can never convert are left out, so they cannot fill the batch.
     const [rows] = await db.query(
-        `SELECT ${pk} AS id, amount, currency, ${day || 'NULL'} AS day FROM ${table}
-         WHERE currency <> 'ILS' AND UPPER(TRIM(currency)) IN (?) ${userId ? 'AND user_id = ?' : ''}
+        `SELECT ${pk} AS id, amount, currency, original_amount, original_currency, ${day || 'NULL'} AS day FROM ${table}
+         WHERE (currency <> 'ILS' OR (amount = 0 AND original_amount <> 0 AND original_currency IN (?)))
+               ${userId ? 'AND user_id = ?' : ''}
          ORDER BY ${pk} DESC LIMIT ${BATCH}`,
-        userId ? [known, userId] : [known]
+        userId ? [[...SUPPORTED], userId] : [[...SUPPORTED]]
     );
     let converted = 0;
     for (const row of rows || []) {
-        const currency = normalizeCurrency(row.currency);
-        if (currency === 'ILS') {
+        const parked = row.currency === 'ILS';
+        const currency = normalizeCurrency(parked ? row.original_currency : row.currency);
+        const charged = parked ? row.original_amount : row.amount;
+        if (!parked && currency === 'ILS') {
             await db.query(`UPDATE ${table} SET currency = 'ILS' WHERE ${pk} = ? AND currency = ?`, [row.id, row.currency]);
             continue;
         }
         const rate = await rateOn(currency, row.day || isoOf(now), now);
-        if (rate == null) continue;
+        if (rate == null && parked) continue;
         // Guarded by the values just read: an edit in between, or a second pass running at the
         // same time, leaves this matching nothing instead of converting twice.
         const [result] = await db.query(
             `UPDATE ${table} SET original_amount = ?, original_currency = ?, amount = ?, currency = 'ILS'
              WHERE ${pk} = ? AND currency = ? AND amount = ?`,
-            [row.amount, currency, round2(Number(row.amount) * rate), row.id, row.currency, row.amount]
+            [charged, currency, rate == null ? 0 : round2(Number(charged) * rate), row.id, row.currency, row.amount]
         );
-        converted += result.affectedRows;
+        if (rate != null) converted += result.affectedRows;
     }
     return converted;
 }

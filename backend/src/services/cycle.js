@@ -20,11 +20,19 @@
  * so they are rejected at the API rather than silently corrected.
  *
  * ── Time zone ──
- * All arithmetic is UTC-based, and "now" is read from the server's local clock, matching
- * what `new Date().getDate()` did before this module existed. Production containers run
- * UTC, so the two agree. `currentCycleKey` is now the ONLY place the app asks what period
- * it is, which is what makes a future time-zone fix a one-function change.
+ * All arithmetic is UTC-based calendar arithmetic. "Now" is the date in Israel, whatever zone
+ * the server runs in: production containers run UTC, and reading their clock kept the app on
+ * yesterday (and, on the anchor day, on the previous cycle) until 02:00 or 03:00 every night.
+ * `todayISO` is the only place that asks what day it is; everything else derives from it.
+ *
+ * Rows are bucketed in SQL by the UTC date of `created_at`. Bank rows are stored as a bare
+ * date, so that is already the Israeli one. A row stamped "now" goes through `nowForSql`,
+ * which keeps its date the Israeli one too.
  */
+
+const { zonedParts } = require('../utils/zonedTime');
+
+const TIME_ZONE = 'Asia/Jerusalem';
 
 const DEFAULT_ANCHOR = 1;
 const DEFAULT_SALARY_DAY = 1;
@@ -137,24 +145,47 @@ function cycleKeyOfIncomeMonth(incomeMonth, settings) {
     return salaryDay >= anchor ? incomeMonth : addMonths(incomeMonth, -1);
 }
 
-/** The inverse of `resolveCycle`: which cycle contains this date. */
+/** A calendar date as 'YYYY-MM-DD'. A Date is read with local getters, as mysql2 builds a DATE. */
+function isoDateOf(value) {
+    if (!(value instanceof Date)) return String(value).slice(0, 10);
+    return `${value.getFullYear()}-${pad2(value.getMonth() + 1)}-${pad2(value.getDate())}`;
+}
+
+/** The inverse of `resolveCycle`: which cycle contains this date ('YYYY-MM-DD' or a Date). */
 function cycleKeyOfDate(date, settings) {
     const { anchor } = normalizeSettings(settings);
-    const y = date.getFullYear();
-    const m = date.getMonth() + 1;
-    const d = date.getDate();
+    const [y, m, d] = isoDateOf(date).split('-').map(Number);
     const key = `${y}-${pad2(m)}`;
     return d >= anchor ? key : addMonths(key, -1);
 }
 
 /** Which cycle we are living in right now. The app's only source of "the current period". */
 function currentCycleKey(settings, now = new Date()) {
-    return cycleKeyOfDate(now, settings);
+    return cycleKeyOfDate(todayISO(now), settings);
 }
 
-/** Today as 'YYYY-MM-DD', read off the server's local clock — see the time-zone note above. */
+/** Today in Israel as 'YYYY-MM-DD' — see the time-zone note above. */
 function todayISO(now = new Date()) {
-    return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+    const p = zonedParts(now, TIME_ZONE);
+    return `${p.year}-${pad2(p.month)}-${pad2(p.day)}`;
+}
+
+/**
+ * The `created_at` for something recorded right now, as a UTC 'YYYY-MM-DD HH:MM:SS'.
+ *
+ * Between midnight and 02:00 or 03:00 in Israel the UTC date is still yesterday, and a
+ * purchase stamped with it was counted on the wrong day, or in the wrong cycle. In that
+ * window the stamp is the Israeli date itself, the same form a bank row has.
+ */
+function nowForSql(now = new Date()) {
+    const utc = now.toISOString().slice(0, 19).replace('T', ' ');
+    const today = todayISO(now);
+    return utc.slice(0, 10) < today ? `${today} 00:00:00` : utc;
+}
+
+/** Whole days from one 'YYYY-MM-DD' to another; negative when `to` is earlier. */
+function daysBetween(from, to) {
+    return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / MS_PER_DAY);
 }
 
 /**
@@ -164,7 +195,7 @@ function todayISO(now = new Date()) {
  */
 function dayIndexIn(cycle, date) {
     const start = new Date(`${cycle.start}T00:00:00Z`).getTime();
-    const at = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+    const at = Date.parse(`${isoDateOf(date)}T00:00:00Z`);
     const idx = Math.floor((at - start) / MS_PER_DAY) + 1;
     if (idx < 1) return 0;
     return Math.min(idx, cycle.days);
@@ -222,9 +253,12 @@ module.exports = {
     cycleKeyOfIncomeMonth,
     cycleStart,
     dayIndexIn,
+    daysBetween,
     incomeMonthOf,
     isValidDay,
+    isoDateOf,
     normalizeSettings,
+    nowForSql,
     resolveCycle,
     toISODate,
     todayISO,

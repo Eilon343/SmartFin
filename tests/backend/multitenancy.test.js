@@ -170,11 +170,14 @@ describe('id-taking routes constrain on user_id', () => {
         // query is the write itself — matching zero rows, as it would when the
         // row belongs to VICTIM.
         db.query.mockResolvedValueOnce([{ affectedRows: 0 }]);
+        // Expenses go through a transaction that looks the row up first.
+        db.getConnection.mockResolvedValue(db._conn);
+        db._conn.query.mockResolvedValue([[]]);
 
         const res = await request(app)[method](path).set(authHeader()).send(body);
 
         expect(res.status).toBe(404);
-        const write = db.query.mock.calls.find(([sql]) => sql.includes(table) && /UPDATE|DELETE/.test(sql));
+        const write = [...db._conn.query.mock.calls, ...db.query.mock.calls].find(([sql]) => sql.includes(table) && /UPDATE|DELETE/.test(sql));
         expect(write[0]).toMatch(/user_id\s*=\s*\?/);
         expect(write[1]).toContain(ATTACKER.user_id);
     });
