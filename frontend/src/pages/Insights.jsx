@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { useEffect, useMemo, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import api from '../api/client';
 import Icon from '../components/ui/Icon';
 import PageHeader from '../components/ui/PageHeader';
@@ -34,10 +34,10 @@ function CategoryBars({ data, t }) {
     <section className="card card-pad-lg" aria-labelledby="ins-cats">
       <div className="between" style={{ marginBottom: 14, alignItems: 'baseline' }}>
         <h2 className="h2" id="ins-cats">{t('ins_cats_title')}</h2>
-        {rows.length > 0 && <span className="muted mono tnum" style={{ fontSize: 13 }}>{fmt(total)}</span>}
+        {rows.length > 0 && <span className="muted mono tnum" style={{ fontSize: 'var(--fs-meta)' }}>{fmt(total)}</span>}
       </div>
       {rows.length === 0 ? (
-        <p className="muted" style={{ margin: 0, fontSize: 14 }}>{t('ins_donut_empty')}</p>
+        <p className="muted" style={{ margin: 0, fontSize: 'var(--fs-sm)' }}>{t('ins_donut_empty')}</p>
       ) : (
         <ol className="ins-bars">
           {rows.map((r, i) => {
@@ -68,16 +68,17 @@ function CategoryBars({ data, t }) {
 }
 
 /* ---------- Momentum ---------- */
-/** Matches the 640px breakpoint the page's own CSS uses for its phone layout. */
-function useNarrow() {
-  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches);
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 640px)');
-    const handler = (e) => setNarrow(e.matches);
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
-  }, []);
-  return narrow;
+/** An element's width in px, known before the first paint and followed as it changes. */
+function useWidth(ref) {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const measure = () => setWidth(Math.round(ref.current.clientWidth));
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(ref.current);
+    return () => watcher.disconnect();
+  }, [ref]);
+  return width;
 }
 
 /**
@@ -116,12 +117,12 @@ function MomentumChart({ data, t }) {
     else { running += v; cum.push(running); }
   }
 
-  // A phone gets its own, much less letterbox-shaped viewBox. The chart scales uniformly
-  // now (see the <svg> below), so one wide 720x220 box would have rendered ~110px tall on a
-  // 360px screen — half the height it needs to be readable.
-  const narrow = useNarrow();
-  const W = narrow ? 380 : 720, H = narrow ? 250 : 220;
-  const padL = 40, padR = 14, padT = 12, padB = 28;
+  // Drawn at the size it is shown, one unit to a pixel, so its labels are the size they say
+  // at every width. A fixed viewBox shrank them to 8px in the desktop column.
+  const plotRef = useRef(null);
+  const W = useWidth(plotRef) || 360, H = 230;
+  // The left side holds the widest amount label, "₪12.5k", and its gap.
+  const padL = 50, padR = 14, padT = 12, padB = 28;
   const innerW = W - padL - padR, innerH = H - padT - padB;
   const yMax = Math.max(target || 1, ...cum.filter(v => v != null), 1) * 1.05;
   const x = (i) => padL + (innerW * i) / Math.max(1, data.days_in_cycle - 1);
@@ -141,7 +142,6 @@ function MomentumChart({ data, t }) {
   const lastDay = cum.findLastIndex(v => v != null);
   const [picked, setPicked] = useState(null);
   const day = picked == null || lastDay < 0 ? null : Math.min(picked, lastDay);
-  const plotRef = useRef(null);
   const pickAt = (e) => {
     if (lastDay < 0) return;
     const rect = plotRef.current.getBoundingClientRect();
@@ -177,11 +177,11 @@ function MomentumChart({ data, t }) {
     <div className="card card-pad-lg">
       <div className="between" style={{ marginBottom: 4 }}>
         <div className="stack" style={{ gap: 4 }}>
-          <h3 className="h2">{t('ins_mom_title')}</h3>
-          <span className="muted" style={{ fontSize: 12 }}>
+          <h2 className="h2">{t('ins_mom_title')}</h2>
+          <span className="muted" style={{ fontSize: 'var(--fs-xs)' }}>
             {target > 0 ? t('ins_mom_sub').replace('{target}', fmt(target)) : t('ins_mom_sub_none')}
           </span>
-          {target > 0 && <span className="muted-2" style={{ fontSize: 12 }}>{targetNote}</span>}
+          {target > 0 && <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>{targetNote}</span>}
         </div>
         {target > 0 && (
           <span className={`chip ${isOver ? 'down' : 'up'}`}>
@@ -194,9 +194,6 @@ function MomentumChart({ data, t }) {
       <div ref={plotRef} className="mom-plot"
            onPointerDown={pickAt} onPointerMove={pickAt} onPointerCancel={() => setPicked(null)}
            onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPicked(null); }}>
-        {/* Uniform scaling. With preserveAspectRatio="none" the 720-wide viewBox was squeezed
-            to the phone's ~360px while the height was held at 220, which stretched every
-            axis label and the "ideal pace" note vertically into unreadably narrow type. */}
         <FillIn as="svg" aria-hidden="true" viewBox={`0 0 ${W} ${H}`}
              // The chart runs left to right in Hebrew too; without this its labels anchor backwards.
              style={{ width: '100%', height: 'auto', display: 'block', direction: 'ltr' }}>
@@ -214,7 +211,7 @@ function MomentumChart({ data, t }) {
               <line x1={padL} x2={W - padR} y1={padT + innerH * (1 - g)} y2={padT + innerH * (1 - g)}
                     stroke="var(--row-divider, var(--line))" strokeWidth="1" />
               <text x={padL - 8} y={padT + innerH * (1 - g) + 3} textAnchor="end"
-                    fontSize="13" fill="var(--text-2)">
+                    fontSize="12" fill="var(--text-2)">
                 {axisLabel(yMax * g, yMax)}
               </text>
             </g>
@@ -223,7 +220,7 @@ function MomentumChart({ data, t }) {
           {Array.from({ length: data.days_in_cycle }).map((_, i) => (
             (i % 5 === 0 || i === data.days_in_cycle - 1) && (
               <text key={i} x={x(i)} y={H - 8} textAnchor="middle"
-                    fontSize="13" fill="var(--text-2)">{i + 1}</text>
+                    fontSize="12" fill="var(--text-2)">{i + 1}</text>
             )
           ))}
 
@@ -232,7 +229,7 @@ function MomentumChart({ data, t }) {
               <path d={idealPath} fill="none"
                     stroke="var(--text-3)" strokeWidth="1.5" strokeDasharray="4 4" />
               <text x={idealEnd[0] - 8} y={idealEnd[1] - 6} textAnchor="end"
-                    fontSize="13" fill="var(--text-2)">{t('ins_mom_ideal')}</text>
+                    fontSize="12" fill="var(--text-2)">{t('ins_mom_ideal')}</text>
             </>
           )}
 
@@ -291,7 +288,7 @@ function MomentumChart({ data, t }) {
       <div className="legend" style={{ marginTop: 14, gap: 16 }}>
         <div><span className="dot" style={{ background: 'var(--emerald)' }} /> {t('ins_mom_legend_cum')}</div>
         {target > 0 && <div><span style={{ width: 14, height: 1.5, background: 'var(--text-3)', display: 'inline-block' }} /> {t('ins_mom_legend_ideal')}</div>}
-        <div className="muted" style={{ marginInlineStart: 'auto', fontSize: 12 }}>
+        <div className="muted" style={{ marginInlineStart: 'auto', fontSize: 'var(--fs-xs)' }}>
           {t(target > 0 ? 'ins_mom_summary' : 'ins_mom_summary_none')
             .replace('{v}', fmt(todayValue))
             .replace('{t}', fmt(target))
@@ -318,8 +315,8 @@ function TrendBars({ data, t }) {
   if (rows.length === 0) {
     return (
       <div className="card card-pad-lg">
-        <h3 className="h2">{t('ins_trend_title')}</h3>
-        <div className="muted" style={{ marginTop: 16, fontSize: 13 }}>{t('ins_trend_empty')}</div>
+        <h2 className="h2">{t('ins_trend_title')}</h2>
+        <div className="muted" style={{ marginTop: 16, fontSize: 'var(--fs-meta)' }}>{t('ins_trend_empty')}</div>
       </div>
     );
   }
@@ -330,8 +327,8 @@ function TrendBars({ data, t }) {
     <div className="card card-pad-lg">
       <div className="between" style={{ marginBottom: 14 }}>
         <div className="stack" style={{ gap: 4 }}>
-          <h3 className="h2">{t('ins_trend_title')}</h3>
-          <span className="muted" style={{ fontSize: 12 }}>{t('ins_trend_sub')}</span>
+          <h2 className="h2">{t('ins_trend_title')}</h2>
+          <span className="muted" style={{ fontSize: 'var(--fs-xs)' }}>{t('ins_trend_sub')}</span>
         </div>
         <div className="legend">
           <div><span className="dot" style={{ background: 'var(--rose)' }} /> {t('ins_trend_up')}</div>
@@ -351,13 +348,13 @@ function TrendBars({ data, t }) {
                 <div className="cat-icon" style={{ width: 28, height: 28, color: r.color }}>
                   <Icon name={r.icon} size={14} />
                 </div>
-                <span style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ fontSize: 'var(--fs-meta)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {t(r.name)}
                 </span>
-                <span className="trend-pct-mobile mono tnum" style={{ marginInlineStart: 'auto', fontSize: 12, fontWeight: 700, color: barColor }}>
+                <span className="trend-pct-mobile mono tnum" style={{ marginInlineStart: 'auto', fontSize: 'var(--fs-xs)', fontWeight: 700, color: barColor }}>
                   {r.label}
                 </span>
-                <span className="trend-amt-mobile mono tnum" style={{ fontSize: 12, color: 'var(--text-3)' }} dir="ltr">
+                <span className="trend-amt-mobile mono tnum" style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-3)' }} dir="ltr">
                   {fmt(r.spent)}
                 </span>
               </div>
@@ -377,15 +374,15 @@ function TrendBars({ data, t }) {
                     position: 'absolute', top: '50%',
                     left: isUp ? `calc(50% + ${widthPct}% + 8px)` : `calc(${50 - widthPct}% - 8px)`,
                     transform: isUp ? 'translateY(-50%)' : 'translate(-100%, -50%)',
-                    fontSize: 12, fontWeight: 600, color: barColor, whiteSpace: 'nowrap',
+                    fontSize: 'var(--fs-xs)', fontWeight: 600, color: barColor, whiteSpace: 'nowrap',
                   }}>
                     {r.label}
                   </span>
                 </FillIn>
               </div>
-              <div className="trend-amt-desktop mono tnum" style={{ fontSize: 12.5, textAlign: 'end' }}>
+              <div className="trend-amt-desktop mono tnum" style={{ fontSize: 'var(--fs-meta)', textAlign: 'end' }}>
                 <span style={{ fontWeight: 600 }}>{fmt(r.spent)}</span>
-                {r.three_mo_avg > 0 && <span className="muted-2" style={{ fontSize: 12 }}> / {fmt(r.three_mo_avg)}</span>}
+                {r.three_mo_avg > 0 && <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}> / {fmt(r.three_mo_avg)}</span>}
               </div>
             </div>
           );
@@ -482,7 +479,7 @@ function SmartInsights({ data, t }) {
   }
 
   if (cards.length === 0) {
-    return <div className="card card-pad muted" style={{ fontSize: 14 }}>{t('ins_smart_empty')}</div>;
+    return <div className="card card-pad muted" style={{ fontSize: 'var(--fs-sm)' }}>{t('ins_smart_empty')}</div>;
   }
 
   return (
@@ -499,11 +496,11 @@ function SmartInsights({ data, t }) {
               }}>
                 <Icon name={c.icon} size={16} />
               </div>
-              <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>{c.title}</h3>
+              <h3 style={{ margin: 0, fontSize: 'var(--fs-sm)', fontWeight: 600 }}>{c.title}</h3>
             </div>
-            <div style={{ fontSize: 12, fontWeight: 600 }}>{c.stat}</div>
+            <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 600 }}>{c.stat}</div>
           </div>
-          <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: 'var(--text-1)' }}>{c.body}</p>
+          <p style={{ margin: 0, fontSize: 'var(--fs-sm)', lineHeight: 1.55, color: 'var(--text-1)' }}>{c.body}</p>
         </div>
       ))}
     </div>

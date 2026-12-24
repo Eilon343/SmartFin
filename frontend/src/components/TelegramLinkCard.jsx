@@ -120,7 +120,7 @@ export default function TelegramLinkCard() {
   return (
     <div className="card card-pad-lg" style={{ marginBottom: 20 }}>
       <h3 className="h2" style={{ marginBottom: 4 }}>{t('settings_tg')}</h3>
-      <div className="muted" style={{ fontSize: 13, marginBottom: 16 }}>{t('settings_tg_sub')}</div>
+      <div className="muted" style={{ fontSize: 'var(--fs-meta)', marginBottom: 16 }}>{t('settings_tg_sub')}</div>
 
       {linked === null ? (
         loadFailed
@@ -134,7 +134,7 @@ export default function TelegramLinkCard() {
               background: linked ? 'var(--emerald)' : 'var(--text-3)',
             }}
           />
-          <span style={{ fontSize: 14 }}>
+          <span style={{ fontSize: 'var(--fs-sm)' }}>
             {linked ? t('settings_tg_connected') : t('settings_tg_not_connected')}
           </span>
         </div>
@@ -152,7 +152,7 @@ export default function TelegramLinkCard() {
 
       {!linked && code && (
         <div style={{ marginTop: 16 }}>
-          <div className="muted-2" style={{ fontSize: 12, marginBottom: 8 }}>
+          <div className="muted-2" style={{ fontSize: 'var(--fs-xs)', marginBottom: 8 }}>
             {t('settings_tg_code_intro')}
           </div>
 
@@ -167,7 +167,7 @@ export default function TelegramLinkCard() {
               className="mono"
               dir="ltr"
               style={{
-                fontSize: 16, fontWeight: 600, letterSpacing: '0.08em',
+                fontSize: 'var(--fs-md)', fontWeight: 600, letterSpacing: '0.08em',
                 color: expired ? 'var(--text-3)' : 'var(--text-0)',
                 textDecoration: expired ? 'line-through' : 'none',
                 userSelect: 'text',
@@ -181,13 +181,13 @@ export default function TelegramLinkCard() {
           </div>
 
           <div className="between" style={{ marginTop: 8 }}>
-            <span className="muted-2" style={{ fontSize: 12 }}>
+            <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>
               {expired
                 ? t('settings_tg_code_expired')
                 : t('settings_tg_code_expires').replace('{time}', mmss)}
             </span>
             {!expired && (
-              <span className="muted-2" style={{ fontSize: 12 }}>{t('settings_tg_waiting')}</span>
+              <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>{t('settings_tg_waiting')}</span>
             )}
           </div>
         </div>

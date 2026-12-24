@@ -133,9 +133,9 @@ export default function LogTransaction({ open, onClose, onSaved }) {
               <Icon name="x" size={18} />
             </button>
           </div>
-          <div className="seg log-seg" role="radiogroup" aria-label={t('log_title')}>
+          <div className="seg log-seg" role="group" aria-label={t('log_title')}>
             {['expense', 'income'].map(k => (
-              <button key={k} type="button" role="radio" aria-checked={tab === k}
+              <button key={k} type="button" aria-pressed={tab === k}
                 className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
                 {t(k === 'expense' ? 'log_expense' : 'log_income')}
               </button>

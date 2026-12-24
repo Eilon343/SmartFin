@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { GoogleLogin } from '@react-oauth/google';
 import { useAuth, isIOSStandalone } from '../context/AuthContext';
@@ -47,6 +47,9 @@ export default function Login() {
   const showPasswordError = touched.password && passwordError && passwordError !== 'auth_err_password_short';
   const remaining = MIN_PASSWORD - password.length;
 
+  const emailRef = useRef(null);
+  const passwordRef = useRef(null);
+
   function switchMode(next) {
     setMode(next);
     setError('');
@@ -84,6 +87,8 @@ export default function Login() {
     // rules regardless; this only saves a round-trip on a mistake we can already name.
     if (emailError || passwordError) {
       setTouched({ email: true, password: true });
+      // To the first field that needs fixing, whose error is read out with it.
+      (emailError ? emailRef : passwordRef).current?.focus();
       return;
     }
 
@@ -113,7 +118,7 @@ export default function Login() {
   }
 
   return (
-    <div style={styles.container}>
+    <main style={styles.container}>
       {/* Language is switchable before sign-in, not only from Settings. The sign-up form is
           the first thing a new user meets, and Settings is behind the very screen they are
           trying to read. Fixed to the viewport corner so it never crowds the card, and
@@ -135,14 +140,13 @@ export default function Login() {
         <h1 style={styles.title}>SmartFin</h1>
         <p style={styles.subtitle}>{t('auth_tagline')}</p>
 
-        <div style={styles.tabs} role="tablist">
+        <div style={styles.tabs}>
           {['signin', 'signup'].map((m) => (
             <button
               key={m}
               type="button"
-              role="tab"
               className="tap"
-              aria-selected={mode === m}
+              aria-pressed={mode === m}
               onClick={() => switchMode(m)}
               style={{ ...styles.tab, ...(mode === m ? styles.tabActive : null) }}
             >
@@ -174,6 +178,7 @@ export default function Login() {
             <label htmlFor="email">{t('auth_email')}</label>
             <input
               id="email"
+              ref={emailRef}
               className="input"
               // type="text", not "email": the browser's own bubble ("Please enter an email
               // address") would pre-empt our specific message, and its rules disagree with
@@ -199,6 +204,7 @@ export default function Login() {
             <label htmlFor="password">{t('auth_password')}</label>
             <input
               id="password"
+              ref={passwordRef}
               className="input"
               type="password"
               dir="ltr"
@@ -206,7 +212,7 @@ export default function Login() {
               placeholder={t('auth_password_ph')}
               autoComplete={isSignup ? 'new-password' : 'current-password'}
               aria-invalid={showPasswordError ? 'true' : undefined}
-              aria-describedby={isSignup ? 'password-hint' : undefined}
+              aria-describedby={[isSignup && 'password-hint', showPasswordError && 'password-err'].filter(Boolean).join(' ') || undefined}
               style={showPasswordError ? styles.inputBad : undefined}
               onChange={(e) => setPassword(e.target.value)}
               onBlur={() => setTouched(s => ({ ...s, password: true }))}
@@ -243,7 +249,7 @@ export default function Login() {
             )}
 
             {showPasswordError && (
-              <span style={styles.fieldErr}>{t(passwordError)}</span>
+              <span id="password-err" style={styles.fieldErr}>{t(passwordError)}</span>
             )}
           </div>
 
@@ -254,7 +260,7 @@ export default function Login() {
               <button type="button" className="tap" style={styles.linkBtn} aria-expanded={forgotOpen} onClick={() => setForgotOpen(v => !v)}>
                 {t('auth_forgot')}
               </button>
-              {forgotOpen && <p className="muted" style={{ margin: '6px 0 0', fontSize: 13, lineHeight: 1.5 }}>{t('auth_forgot_body')}</p>}
+              {forgotOpen && <p className="muted" style={{ margin: '6px 0 0', fontSize: 'var(--fs-meta)', lineHeight: 1.5 }}>{t('auth_forgot_body')}</p>}
             </div>
           )}
 
@@ -277,7 +283,7 @@ export default function Login() {
 
         {/* The visible button is a decoy sized to the card; the real Google iframe sits on
             top at opacity 0.01 (not 0, which stops Chrome forwarding pointer events). */}
-        <div style={{ ...styles.googleBtnOuter, opacity: autoChecking ? 0.6 : 1 }} onPointerEnter={autoChecking ? finishAutoCheck : undefined}>
+        <div className="google-btn-outer" style={{ ...styles.googleBtnOuter, opacity: autoChecking ? 0.6 : 1 }} onPointerEnter={autoChecking ? finishAutoCheck : undefined}>
           <div style={styles.googleBtn} className="google-btn">
             <GoogleIcon />
             <span style={styles.googleBtnText}>{t('auth_google')}</span>
@@ -309,7 +315,7 @@ export default function Login() {
           </button>
         </p>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -332,10 +338,10 @@ const styles = {
   },
   logoWrap: { display: 'flex', justifyContent: 'center', marginBottom: 14 },
   title: {
-    color: 'var(--text-0)', margin: 0, fontSize: 24, fontWeight: 700, letterSpacing: '-0.01em',
+    color: 'var(--text-0)', margin: 0, fontSize: 'var(--fs-xl)', fontWeight: 700, letterSpacing: '-0.01em',
   },
   subtitle: {
-    color: 'var(--text-2)', marginTop: 4, marginBottom: 22, fontSize: 13,
+    color: 'var(--text-2)', marginTop: 4, marginBottom: 22, fontSize: 'var(--fs-meta)',
   },
   tabs: {
     display: 'flex', gap: 4, padding: 4, marginBottom: 20,
@@ -344,11 +350,11 @@ const styles = {
   tab: {
     flex: 1, padding: '9px 12px', fontWeight: 600,
     background: 'transparent', border: 'none', borderRadius: 9,
-    color: 'var(--text-2)', cursor: 'pointer', font: 'inherit', fontSize: 13,
+    color: 'var(--text-2)', cursor: 'pointer', font: 'inherit', fontSize: 'var(--fs-meta)',
   },
   tabActive: { background: 'var(--card)', color: 'var(--text-0)', boxShadow: 'var(--shadow-card)' },
-  heading: { color: 'var(--text-0)', margin: 0, fontSize: 17, fontWeight: 600 },
-  headingSub: { color: 'var(--text-2)', margin: '4px 0 20px', fontSize: 13 },
+  heading: { color: 'var(--text-0)', margin: 0, fontSize: 'var(--fs-md)', fontWeight: 600 },
+  headingSub: { color: 'var(--text-2)', margin: '4px 0 20px', fontSize: 'var(--fs-meta)' },
   submit: { width: '100%', height: 42, justifyContent: 'center', marginTop: 4 },
   langBtn: {
     position: 'fixed', top: 16, insetInlineEnd: 16, zIndex: 5,
@@ -356,11 +362,11 @@ const styles = {
     height: 32, padding: '0 12px', borderRadius: 999,
     background: 'var(--card)', border: '1px solid var(--line-2)',
     color: 'var(--text-2)', cursor: 'pointer',
-    font: '600 12px var(--font-sans)',
+    font: '600 var(--fs-xs) var(--font-sans)',
   },
   inputBad: { borderColor: 'var(--rose)' },
   fieldErr: {
-    color: 'var(--rose)', fontSize: 12, lineHeight: 1.4,
+    color: 'var(--rose)', fontSize: 'var(--fs-xs)', lineHeight: 1.4,
     textAlign: 'start', marginTop: 2,
   },
   pwHint: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 },
@@ -369,15 +375,15 @@ const styles = {
     background: 'var(--track)', overflow: 'hidden',
   },
   pwFill: { height: '100%', borderRadius: 999, transition: 'width .18s ease, background .18s ease' },
-  pwText: { fontSize: 12, textAlign: 'start', transition: 'color .18s ease' },
+  pwText: { fontSize: 'var(--fs-xs)', textAlign: 'start', transition: 'color .18s ease' },
   errorBox: {
     background: 'var(--rose-soft)', border: '1px solid var(--rose)',
     borderRadius: 10, padding: '10px 12px',
   },
-  errorText: { color: 'var(--rose)', fontSize: 12.5, margin: 0, textAlign: 'start', lineHeight: 1.45 },
+  errorText: { color: 'var(--rose)', fontSize: 'var(--fs-meta)', margin: 0, textAlign: 'start', lineHeight: 1.45 },
   divider: { display: 'flex', alignItems: 'center', gap: 10, margin: '20px 0 16px' },
   dividerLine: { flex: 1, height: 1, background: 'var(--line)' },
-  dividerText: { fontSize: 13 },
+  dividerText: { fontSize: 'var(--fs-meta)' },
   googleBtnOuter: { position: 'relative', width: '100%', height: 46 },
   googleBtn: {
     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
@@ -385,10 +391,10 @@ const styles = {
     background: 'var(--card-2)', border: '1px solid var(--line-2)',
     borderRadius: 12, cursor: 'pointer', boxSizing: 'border-box',
   },
-  googleBtnText: { fontSize: 14, fontWeight: 500, color: 'var(--text-1)', letterSpacing: '-0.01em' },
-  footer: { marginTop: 20, marginBottom: 0, fontSize: 12.5 },
+  googleBtnText: { fontSize: 'var(--fs-sm)', fontWeight: 500, color: 'var(--text-1)', letterSpacing: '-0.01em' },
+  footer: { marginTop: 20, marginBottom: 0, fontSize: 'var(--fs-meta)' },
   linkBtn: {
-    background: 'none', border: 'none', padding: 0, font: 'inherit', fontSize: 12.5,
+    background: 'none', border: 'none', padding: 0, font: 'inherit', fontSize: 'var(--fs-meta)',
     color: 'var(--emerald)', fontWeight: 600, cursor: 'pointer',
   },
 };

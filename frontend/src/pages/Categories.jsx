@@ -34,8 +34,8 @@ function CategoryCard({ budget, color, icon, onOpen, cycleDay, cycleDays }) {
             <Icon name={icon} size={18} />
           </div>
           <div className="stack">
-            <div style={{ fontWeight: 600, fontSize: 14 }}>{t(budget.category) || budget.category}</div>
-            <div className={hasLimit ? 'muted-2' : 'cat-set-budget'} style={{ fontSize: 12 }}>
+            <div style={{ fontWeight: 600, fontSize: 'var(--fs-sm)' }}>{t(budget.category) || budget.category}</div>
+            <div className={hasLimit ? 'muted-2' : 'cat-set-budget'} style={{ fontSize: 'var(--fs-xs)' }}>
               {hasLimit ? `${Math.round(p)}% ${t('dash_used')}${over ? ` · ${t('dash_over_budget')}` : ''}` : t('cat_set_budget')}
             </div>
           </div>
@@ -44,17 +44,17 @@ function CategoryCard({ budget, color, icon, onOpen, cycleDay, cycleDays }) {
       </div>
       <div>
         <div className="between" style={{ marginBottom: 6 }}>
-          <span className="mono tnum" style={{ fontSize: 14, fontWeight: 600 }} dir="ltr">{fmt(budget.spent)}</span>
-          {hasLimit && <span className="mono tnum muted" style={{ fontSize: 12 }} dir="ltr">/ {fmt(budget.effective_limit)}</span>}
+          <span className="mono tnum" style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }} dir="ltr">{fmt(budget.spent)}</span>
+          {hasLimit && <span className="mono tnum muted" style={{ fontSize: 'var(--fs-xs)' }} dir="ltr">/ {fmt(budget.effective_limit)}</span>}
         </div>
         {hasLimit && <ProgressBar value={budget.spent} max={budget.effective_limit} label={t(budget.category) || budget.category} />}
         {hasLimit && (
           <div className="between" style={{ marginTop: 8 }}>
-            <span style={{ color: colorMap[toneVal], fontSize: 13, fontWeight: 600 }}>
+            <span style={{ color: colorMap[toneVal], fontSize: 'var(--fs-meta)', fontWeight: 600 }}>
               {over ? t('dash_over_by') + ' ' + fmt(budget.spent - budget.effective_limit) : fmt(budget.remaining) + ' ' + t('dash_left')}
             </span>
             {cycleDay > 0 && (
-              <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>
+              <span className="muted" style={{ fontSize: 'var(--fs-xs)', fontWeight: 500 }}>
                 {t('sub_day')} {cycleDay} / {cycleDays}
               </span>
             )}
@@ -94,7 +94,7 @@ function NewCategoryModal({ open, onClose, onSave }) {
     <Modal open={open} onClose={onClose} label={t('cat_new')}>
       <form onSubmit={submit} className="stack" style={{ gap: 14 }} noValidate>
         <div className="between">
-          <h3 className="h2" style={{ fontSize: 17 }}>{t('cat_new')}</h3>
+          <h2 className="h2">{t('cat_new')}</h2>
           <button type="button" className="btn ghost icon row-icon-btn" onClick={onClose} aria-label={t('common_close')}><Icon name="x" size={16} /></button>
         </div>
         <div className="field">
@@ -239,19 +239,19 @@ export default function Categories() {
         <div className="card card-pad-lg" style={{ marginBottom: 20 }}>
           <div className="between" style={{ marginBottom: 12, gap: 12, flexWrap: 'wrap' }}>
             <span className="stack">
-              <span style={{ fontWeight: 600, fontSize: 15 }}>
+              <h2 className="h2">
                 {totalBudget > 0 ? t('cat_budgeted_spend') : t('cat_all')} · {cycleName}
-              </span>
-              {cycleRange && <span className="muted" style={{ fontSize: 13 }}>{cycleRange}</span>}
+              </h2>
+              {cycleRange && <span className="muted" style={{ fontSize: 'var(--fs-meta)' }}>{cycleRange}</span>}
             </span>
-            <span className="mono tnum" style={{ fontSize: 15 }} dir="ltr">
+            <span className="mono tnum" style={{ fontSize: 'var(--fs-md)' }} dir="ltr">
               <span style={{ fontWeight: 700 }}>{fmt(totalBudget > 0 ? budgetedSpent : totalSpent)}</span>
               {totalBudget > 0 && <span className="muted"> / {fmt(totalBudget)}</span>}
             </span>
           </div>
           {totalBudget > 0 && <ProgressBar value={budgetedSpent} max={totalBudget} height={8} label={t('cat_budgeted_spend')} />}
           {totalBudget > 0 && (
-            <div className="row" style={{ marginTop: 12, gap: 16, flexWrap: 'wrap', fontSize: 13 }}>
+            <div className="row" style={{ marginTop: 12, gap: 16, flexWrap: 'wrap', fontSize: 'var(--fs-meta)' }}>
               <span className="muted">
                 {t('cat_over_n').replace('{n}', overCount)} · {t('cat_risk_n').replace('{n}', riskCount)}
               </span>
@@ -263,6 +263,7 @@ export default function Categories() {
         </div>
       )}
 
+      <h2 className="sr-only">{t('cat_all')}</h2>
       {!(failed.budgets && budgets.length === 0) && <div className="grid grid-3">
           {shown.map(card)}
           <button type="button" className="card card-pad cat-new-card" onClick={() => setNewCatOpen(true)}>

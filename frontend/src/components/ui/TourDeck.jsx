@@ -77,7 +77,7 @@ export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
       >
         {/* Skip is always reachable — a tour you cannot leave is an obstacle. */}
         <div className="between" style={{ marginBottom: 4 }}>
-          <span className="muted-2" style={{ fontSize: 13 }}>
+          <span className="muted-2" style={{ fontSize: 'var(--fs-meta)' }}>
             {eyebrow}
           </span>
           <button className="btn ghost icon" onClick={finish} aria-label={t('whatsnew_skip')}>
@@ -97,16 +97,16 @@ export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
             <Icon name={current.icon} size={22} color={current.accent} />
           </div>
 
-          <h3 className="h2" style={{ fontSize: 19, marginBottom: 8 }}>
+          <h2 className="h2" style={{ fontSize: 'var(--fs-lg)', marginBottom: 8 }}>
             {t(`${prefix}_${current.key}_title`)}
-          </h3>
+          </h2>
 
           {/* Reserves height so the footer does not jump between pages, but only where
               there is room to spare — on a phone the copy is already several lines tall
               and a floor would just push the buttons off a short screen. */}
           <p
             className="muted whatsnew-body"
-            style={{ fontSize: 13.5, lineHeight: 1.6, margin: 0, whiteSpace: 'pre-line' }}
+            style={{ fontSize: 'var(--fs-sm)', lineHeight: 1.6, margin: 0, whiteSpace: 'pre-line' }}
           >
             {t(`${prefix}_${current.key}_body`)}
           </p>

@@ -60,7 +60,7 @@ function GoalHistory({ open, g, t, lang, history, onRetry }) {
           ) : history?.length ? (
             <div className="stack" style={{ gap: 6 }}>
               {history.map(h => (
-                <div key={h.expense_id} className="between" style={{ fontSize: 13 }}>
+                <div key={h.expense_id} className="between" style={{ fontSize: 'var(--fs-meta)' }}>
                   <span className="muted">
                     {new Date(h.created_at).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { day: '2-digit', month: 'short', year: 'numeric' })}
                   </span>
@@ -69,7 +69,7 @@ function GoalHistory({ open, g, t, lang, history, onRetry }) {
               ))}
             </div>
           ) : (
-            <span className="muted" style={{ fontSize: 13 }}>{t('sav_no_history')}</span>
+            <span className="muted" style={{ fontSize: 'var(--fs-meta)' }}>{t('sav_no_history')}</span>
           )}
         </div>
       </Collapse>
@@ -85,7 +85,7 @@ function InvestmentCard({ g, t, lang, onContribute, onEdit, onDelete, historyOpe
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="between" style={{ marginBottom: 8 }}>
             <div className="row" style={{ gap: 7, minWidth: 0 }}>
-              <span style={{ fontWeight: 700, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span style={{ fontWeight: 700, fontSize: 'var(--fs-md)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {g.name}
               </span>
             </div>
@@ -98,7 +98,7 @@ function InvestmentCard({ g, t, lang, onContribute, onEdit, onDelete, historyOpe
           {/* Accumulated amount */}
           <div style={{ marginBottom: 6 }}>
             <span className="meta-label" style={{ display: 'block', marginBottom: 3 }}>{t('sav_accumulated')}</span>
-            <div className="mono tnum" style={{ fontWeight: 700, fontSize: 22, letterSpacing: '-0.02em' }}>
+            <div className="mono tnum" style={{ fontWeight: 700, fontSize: 'var(--fs-lg)', letterSpacing: '-0.02em' }}>
               {fmt(g.saved_amount)}
             </div>
           </div>
@@ -107,7 +107,7 @@ function InvestmentCard({ g, t, lang, onContribute, onEdit, onDelete, historyOpe
           <div className="between">
             <div className="row" style={{ gap: 10 }}>
               {g.monthly_allocation > 0 && (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--text-2)' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-xs)', color: 'var(--text-2)' }}>
                   <Icon name="repeat" size={12} color="var(--text-3)" />
                   {t('sav_amount_month').replace('{amount}', fmt(g.monthly_allocation))}
                 </span>
@@ -152,7 +152,7 @@ function GoalCard({ g, celebrate, onCelebrated, t, lang, onContribute, onEdit, o
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="between" style={{ marginBottom: 6, flexWrap: 'wrap', gap: 8 }}>
             <div className="row" style={{ gap: 7, minWidth: 0, flex: '1 1 140px' }}>
-              <span style={{ fontWeight: 700, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span style={{ fontWeight: 700, fontSize: 'var(--fs-md)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {g.name}
               </span>
             </div>
@@ -162,14 +162,14 @@ function GoalCard({ g, celebrate, onCelebrated, t, lang, onContribute, onEdit, o
             </button>
           </div>
           <div className="row" style={{ gap: 4, marginBottom: 6 }}>
-            <span className="mono tnum" style={{ fontWeight: 600, fontSize: 14 }}>{fmt(g.saved_amount)}</span>
-            <span className="muted mono tnum" style={{ fontSize: 13 }}>/ {fmt(g.target_amount)}</span>
+            <span className="mono tnum" style={{ fontWeight: 600, fontSize: 'var(--fs-sm)' }}>{fmt(g.saved_amount)}</span>
+            <span className="muted mono tnum" style={{ fontSize: 'var(--fs-meta)' }}>/ {fmt(g.target_amount)}</span>
           </div>
           <FillIn className="pb-track" style={{ height: 4, marginBottom: 5 }}>
             <m.div className="pb-fill" variants={barFill} style={{ width: Math.min(100, p) + '%', background: color }} />
           </FillIn>
           <div className="between" style={{ flexWrap: 'wrap' }}>
-            <span className="muted" style={{ fontSize: 12, flex: '1 1 150px' }}>{goalPace(g, t, lang)}</span>
+            <span className="muted" style={{ fontSize: 'var(--fs-xs)', flex: '1 1 150px' }}>{goalPace(g, t, lang)}</span>
             <div className="row" style={{ gap: 2 }}>
               <button className="btn ghost icon row-icon-btn" style={{ color: 'var(--text-2)' }}
                       title={historyOpen ? t('sav_hide_history') : t('sav_history')}
@@ -358,18 +358,18 @@ export default function Savings() {
               />
               <div className="stack" style={{ gap: 6 }}>
                 <span className="meta-label">{t('sav_goals_hero_sub')}</span>
-                <div className="big-num" style={{ fontSize: bothTypes ? 28 : 38, lineHeight: 1 }}>
+                <div className="big-num" style={{ fontSize: bothTypes ? 'var(--fs-xl)' : 'var(--fs-2xl)', lineHeight: 1 }}>
                   <bdi dir="ltr">
-                    <span className="ccy" style={{ fontSize: bothTypes ? 16 : 20 }}>₪</span>
+                    <span className="ccy" style={{ fontSize: 'var(--fs-md)' }}>₪</span>
                     {Math.round(totalSaved).toLocaleString('en-US')}
                   </bdi>
                 </div>
-                <span className="muted" style={{ fontSize: 12 }}>{t('sav_of')} {fmt(totalTarget)}</span>
+                <span className="muted" style={{ fontSize: 'var(--fs-xs)' }}>{t('sav_of')} {fmt(totalTarget)}</span>
                 {(() => {
                   const totalAlloc = targetGoals.reduce((s, g) => s + (g.monthly_allocation || 0), 0);
                   if (totalAlloc <= 0) return null;
                   return (
-                    <span className="muted" style={{ fontSize: 13 }}>
+                    <span className="muted" style={{ fontSize: 'var(--fs-meta)' }}>
                       {t('sav_amount_month').replace('{amount}', fmt(totalAlloc))}
                     </span>
                   );
@@ -382,15 +382,15 @@ export default function Savings() {
           {ongoingInvs.length > 0 && (
             <div className="card card-pad-lg">
               <span className="meta-label" style={{ display: 'block', marginBottom: 12 }}>{t('sav_inv_hero_sub')}</span>
-              <div className="big-num" style={{ fontSize: 36, lineHeight: 1 }}>
+              <div className="big-num" style={{ fontSize: 'var(--fs-xl)', lineHeight: 1 }}>
                 <bdi dir="ltr">
-                  <span className="ccy" style={{ fontSize: 18 }}>₪</span>
+                  <span className="ccy" style={{ fontSize: 'var(--fs-lg)' }}>₪</span>
                   {Math.round(totalInvested).toLocaleString('en-US')}
                 </bdi>
               </div>
               <div className="stack" style={{ gap: 6, marginTop: 10 }}>
                 {monthlyInv > 0 && (
-                  <span className="muted" style={{ fontSize: 13 }}>
+                  <span className="muted" style={{ fontSize: 'var(--fs-meta)' }}>
                     {t('sav_amount_month').replace('{amount}', fmt(monthlyInv))}
                   </span>
                 )}
@@ -413,11 +413,10 @@ export default function Savings() {
           {/* Target goals section */}
           {targetGoals.length > 0 && (
             <>
-              {bothTypes && (
-                <span className="meta-label" style={{ display: 'block', marginBottom: 2, marginTop: 4 }}>
-                  <Icon name="target" size={11} /> {t('sav_section_goals')}
-                </span>
-              )}
+              {/* With no investments beside them the goals need no visible title. */}
+              <h2 className={bothTypes ? 'meta-label' : 'sr-only'} style={bothTypes ? { margin: '4px 0 2px' } : undefined}>
+                <Icon name="target" size={11} /> {t('sav_section_goals')}
+              </h2>
               {targetGoals.map((g) => (
                 <GoalCard
                   key={g.goal_id}
@@ -439,9 +438,9 @@ export default function Savings() {
           {/* Ongoing investments section */}
           {ongoingInvs.length > 0 && (
             <>
-              <span className="meta-label" style={{ display: 'block', marginBottom: 2, marginTop: bothTypes ? 10 : 4 }}>
+              <h2 className="meta-label" style={{ margin: `${bothTypes ? 10 : 4}px 0 2px` }}>
                 <Icon name="line-chart" size={11} /> {t('sav_section_inv')}
-              </span>
+              </h2>
               {ongoingInvs.map((g) => (
                 <InvestmentCard
                   key={g.goal_id}

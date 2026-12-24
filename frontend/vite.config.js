@@ -55,7 +55,6 @@ export default defineConfig({
         display: 'standalone',
         // Ordered fallbacks for browsers that don't support standalone.
         display_override: ['standalone', 'minimal-ui'],
-        orientation: 'portrait',
         start_url: '/',
         scope: '/',
         // Opening the app (icon tap, notification, link) reuses the running window instead

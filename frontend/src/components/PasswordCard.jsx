@@ -86,7 +86,7 @@ export default function PasswordCard() {
   return (
     <div className="card card-pad-lg" style={{ marginBottom: 20 }}>
       <h3 className="h2" style={{ marginBottom: 4 }}>{t('settings_pw_title')}</h3>
-      <div className="muted" style={{ fontSize: 13, marginBottom: 16 }}>
+      <div className="muted" style={{ fontSize: 'var(--fs-meta)', marginBottom: 16 }}>
         {t(hasPassword ? 'settings_pw_sub_has' : 'settings_pw_sub_none')}
       </div>
 
@@ -123,7 +123,7 @@ export default function PasswordCard() {
               value={next}
               onChange={e => setNext(e.target.value)}
             />
-            <span className="muted-2" style={{ fontSize: 12, textAlign: 'start' }}>
+            <span className="muted-2" style={{ fontSize: 'var(--fs-xs)', textAlign: 'start' }}>
               {t('auth_err_password_short')}
             </span>
           </div>
@@ -133,7 +133,7 @@ export default function PasswordCard() {
               background: 'var(--rose-soft)', border: '1px solid var(--rose)',
               borderRadius: 10, padding: '10px 12px',
             }} role="alert">
-              <p style={{ color: 'var(--rose)', fontSize: 12.5, margin: 0, textAlign: 'start' }}>{error}</p>
+              <p style={{ color: 'var(--rose)', fontSize: 'var(--fs-meta)', margin: 0, textAlign: 'start' }}>{error}</p>
             </div>
           )}
 

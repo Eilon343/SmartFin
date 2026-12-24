@@ -20,7 +20,6 @@ import { SLIDE_OUT } from '../lib/motion';
 import { catIcon, catColor } from '../lib/categories';
 
 const EMPTY_FORM = { description: '', amount: '', currency: 'ILS', category_id: '' };
-const UNDO_MS = 6000;
 
 // Transaction lists and forms show agorot; overview screens round to the shekel.
 const fmt = (n) => money(n, 2);
@@ -128,9 +127,10 @@ export default function Expenses() {
 
   // ── Delete with Undo ──
   // The server deletes for good, so the request is held back: the row disappears at once,
-  // and the DELETE is sent when the Undo window closes, another delete starts, or the page
-  // is left. Undo simply cancels it.
-  const pending = useRef(null); // { expense, timer }
+  // and the DELETE is sent once the message offering Undo is gone (timed out, or replaced by
+  // another), or the page is left. The message alone keeps the time, so Undo never outlives
+  // what it can undo. Undo simply cancels the request.
+  const pending = useRef(null); // { expense, toast }
   // A set, not one id: a second delete can start while the first is still on its way to the
   // server, and neither row may come back in between.
   const [hidden, setHidden] = useState(() => new Set());
@@ -138,7 +138,6 @@ export default function Expenses() {
   const commitDelete = useCallback(async () => {
     const p = pending.current;
     if (!p) return;
-    clearTimeout(p.timer);
     pending.current = null;
     const id = p.expense.expense_id;
     try {
@@ -154,6 +153,9 @@ export default function Expenses() {
   }, [reload, t]);
 
   useEffect(() => () => { commitDelete(); }, [commitDelete]);
+  useEffect(() => {
+    if (pending.current && pending.current.toast !== toast) commitDelete();
+  }, [toast, commitDelete]);
 
   // The dialog hands focus back to the row it opened from, but that row is about to vanish,
   // so focus would fall to the top of the page. Send it to the next row (or the one before).
@@ -176,19 +178,18 @@ export default function Expenses() {
     focusNext.current = (rows[at + 1] || rows[at - 1])?.dataset.id ?? 'none';
     setModalOpen(false);
     setHidden(h => new Set(h).add(expense.expense_id));
-    pending.current = { expense, timer: setTimeout(commitDelete, UNDO_MS) };
-    setToast({
+    const undoToast = {
       text: t('exp_deleted').replace('{what}', expense.description || fmt(expense.amount)),
       tone: 'info',
       action: { label: t('common_undo'), onClick: undoDelete },
-      duration: UNDO_MS,
-    });
+    };
+    pending.current = { expense, toast: undoToast };
+    setToast(undoToast);
   }
 
   function undoDelete() {
     const p = pending.current;
     if (!p) return;
-    clearTimeout(p.timer);
     pending.current = null;
     // Undo disappears with the message, so focus goes to the row it brought back.
     focusNext.current = p.expense.expense_id;
@@ -384,10 +385,10 @@ export default function Expenses() {
               {groups.map(g => (
                 <Folding as="section" key={g.key} className="exp-day" label={g.key === 'all' ? undefined : dayLabel(g.key)}>
                   {g.key !== 'all' && (
-                    <h3 className="exp-day-head">
+                    <h2 className="exp-day-head">
                       <span>{dayLabel(g.key)}</span>
                       <span className="mono tnum">{money(g.items.filter(e => !e.is_virtual).reduce((s, e) => s + Number(e.amount), 0), 2)}</span>
-                    </h3>
+                    </h2>
                   )}
                   <ul className="exp-rows">
                     <AnimatePresence initial={false}>

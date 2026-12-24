@@ -221,7 +221,8 @@ iOS/macOS chrome — this is a responsive React PWA). Apply these to any new/cha
 ### Tokens and type (`index.css` `:root`)
 - Type: Inter Variable (Latin), Noto Sans Hebrew Variable, JetBrains Mono Variable for figures;
   self-hosted via `@fontsource-variable` in `main.jsx`. No Google Fonts import.
-- Scale: `--fs-xs..2xl` = 12/14/16/20/28/44. Spacing `--sp-1..7`, radii `--r-sm/md/lg`.
+- Scale: `--fs-xs/meta/sm/md/lg/xl/2xl` = 12/13/14/16/20/28/44; always the token, never a px
+  number, in inline styles too. Spacing `--sp-1..7`, radii `--r-sm/md/lg`.
 - Color: use the theme tokens (`--text-0..3`, `--emerald`, `--amber`, `--rose`, `--indigo`,
   `--input-border`, `--emerald-btn`, `--danger-btn`), and `catColor(name)` (`--cat-1..8`) for
   categories. No hex literals in components; no gradients or glow.
@@ -235,7 +236,8 @@ iOS/macOS chrome — this is a responsive React PWA). Apply these to any new/cha
   marked string, or wrap inline pieces in `<bdi dir="ltr">`.
 - Use logical properties (`margin-inline-start`, `inset-inline-end`, `text-align: start/end`).
   Directional icons (chevrons, arrows) flip automatically in `Icon.jsx`; pass `noFlip` to opt out.
-- Every string goes through `t()` with an `en` and a `he` entry; keep the two tables at parity.
+- Every string goes through `t()` with an entry in both `src/i18n/en.js` and `he.js`; keep the two at
+  parity. English is bundled, Hebrew is fetched when chosen.
 
 ### Shared primitives (`components/ui/`, `context/`)
 - `PageHeader` (title, sub, `actions` for the page's one primary Add button: one Add per page).
@@ -246,6 +248,7 @@ iOS/macOS chrome — this is a responsive React PWA). Apply these to any new/cha
   prefer a toast with Undo (see Expenses).
 - `Modal`/`Drawer`/`BottomSheet` share `useDialogFocus` (focus in, Escape, focus back).
 - `Toast` accepts `{ text, tone, action }`; error toasts via `errorToast()` in `toastTone.js`.
+  It keeps the time: tie an undoable action to the toast going away, not to a timer of its own.
 - `.form-error` for inline form errors, `.exp-summary` for the one-line page summary.
 
 ### Navigation
