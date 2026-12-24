@@ -1,4 +1,5 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
+import { AnimatePresence } from 'motion/react';
 import AmountField, { enteredAmount, OriginalAmount } from '../components/AmountField';
 import { useI18n } from '../context/I18nContext';
 import api from '../api/client';
@@ -7,6 +8,8 @@ import PageHeader from '../components/ui/PageHeader';
 import Modal from '../components/ui/Modal';
 import Sk from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
+import Folding from '../components/ui/Folding';
+import Collapse from '../components/ui/Collapse';
 import LoadError from '../components/ui/LoadError';
 import { money as fmt } from '../lib/money';
 
@@ -47,18 +50,24 @@ export default function Subscriptions() {
   const [failed, setFailed] = useState({ subs: false, inst: false });
   const [actionError, setActionError] = useState('');
 
+  // Only the newest request may fill the lists: after two quick changes, a slow first answer
+  // would bring back the older state.
+  const requestSeq = useRef(0);
   const reload = useCallback(() => {
-    setLoading(true);
+    const seq = ++requestSeq.current;
+    const newest = () => seq === requestSeq.current;
     api.get('/subscriptions')
-      .then(r => { setSubs(r.data); setFailed(f => ({ ...f, subs: false })); })
-      .catch(() => setFailed(f => ({ ...f, subs: true })))
-      .finally(() => setLoading(false));
+      .then(r => { if (newest()) { setSubs(r.data); setFailed(f => ({ ...f, subs: false })); } })
+      .catch(() => { if (newest()) setFailed(f => ({ ...f, subs: true })); })
+      .finally(() => { if (newest()) setLoading(false); });
     // Card installment plans live beside subscriptions: both are money already committed
     // for the months ahead. A failure here must not blank the subscriptions list.
     api.get('/installments')
-      .then(r => { setInstallments(r.data); setFailed(f => ({ ...f, inst: false })); })
-      .catch(() => setFailed(f => ({ ...f, inst: true })));
+      .then(r => { if (newest()) { setInstallments(r.data); setFailed(f => ({ ...f, inst: false })); } })
+      .catch(() => { if (newest()) setFailed(f => ({ ...f, inst: true })); });
   }, []);
+  // With no list to keep on screen, the skeleton shows that the retry is under way.
+  const retry = () => { if (!subs.length) setLoading(true); reload(); };
 
   useEffect(() => {
     reload();
@@ -215,46 +224,48 @@ export default function Subscriptions() {
 
   const amountOf = (x) => fmt(x, x % 1 ? 2 : 0);
   const subRow = (s) => (
-    <div key={s.subscription_id} className={`sub-row${s.paused ? ' is-paused' : ''}`}>
-      <span className="sub-icon"><Icon name={subIcon(s.name)} size={16} /></span>
-      <button type="button" className="sub-main" onClick={() => openEdit(s)}
-              aria-label={`${t('common_edit')}: ${s.name}`}>
-        <span className="sub-name-line">
-          <span className="sub-name">{s.name}</span>
-          {s.auto_detected && (
-            <span className="chip idg sub-chip" title={t('sub_auto_hint')}>
-              {s.needs_review ? t('sub_auto_review') : t('sub_auto')}
-            </span>
+    <Folding as="div" key={s.subscription_id} className="fold-row">
+      <div className={`sub-row${s.paused ? ' is-paused' : ''}`}>
+        <span className="sub-icon"><Icon name={subIcon(s.name)} size={16} /></span>
+        <button type="button" className="sub-main" onClick={() => openEdit(s)}
+                aria-label={`${t('common_edit')}: ${s.name}`}>
+          <span className="sub-name-line">
+            <span className="sub-name">{s.name}</span>
+            {s.auto_detected && (
+              <span className="chip idg sub-chip" title={t('sub_auto_hint')}>
+                {s.needs_review ? t('sub_auto_review') : t('sub_auto')}
+              </span>
+            )}
+          </span>
+          <span className="sub-meta">
+            {s.paused
+              ? t('sub_paused_meta')
+              : t('sub_next_on').replace('{date}', dateLabel(s.next || nextCharge(s.day_of_month)))}
+            {s.category ? ` · ${t(s.category) || s.category}` : ''}
+            <OriginalAmount row={s} before=" · " />
+          </span>
+        </button>
+        <span className="mono tnum sub-amt">{amountOf(s.amount)}</span>
+        <span className="sub-actions">
+          {s.needs_review && (
+            <button type="button" className="btn ghost icon row-icon-btn sub-approve"
+                    onClick={() => handleConfirm(s)} title={t('sub_approve')} aria-label={`${t('sub_approve')}: ${s.name}`}>
+              <Icon name="check" size={16} />
+            </button>
           )}
-        </span>
-        <span className="sub-meta">
-          {s.paused
-            ? t('sub_paused_meta')
-            : t('sub_next_on').replace('{date}', dateLabel(s.next || nextCharge(s.day_of_month)))}
-          {s.category ? ` · ${t(s.category) || s.category}` : ''}
-          <OriginalAmount row={s} before=" · " />
-        </span>
-      </button>
-      <span className="mono tnum sub-amt">{amountOf(s.amount)}</span>
-      <span className="sub-actions">
-        {s.needs_review && (
-          <button type="button" className="btn ghost icon row-icon-btn sub-approve"
-                  onClick={() => handleConfirm(s)} title={t('sub_approve')} aria-label={`${t('sub_approve')}: ${s.name}`}>
-            <Icon name="check" size={16} />
+          <button type="button" className="btn ghost icon row-icon-btn"
+                  onClick={() => handleTogglePause(s)}
+                  title={s.paused ? t('sub_resume') : t('sub_pause')}
+                  aria-label={`${s.paused ? t('sub_resume') : t('sub_pause')}: ${s.name}`}>
+            <Icon name={s.paused ? 'play' : 'pause'} size={15} />
           </button>
-        )}
-        <button type="button" className="btn ghost icon row-icon-btn"
-                onClick={() => handleTogglePause(s)}
-                title={s.paused ? t('sub_resume') : t('sub_pause')}
-                aria-label={`${s.paused ? t('sub_resume') : t('sub_pause')}: ${s.name}`}>
-          <Icon name={s.paused ? 'play' : 'pause'} size={15} />
-        </button>
-        <button type="button" className="btn ghost icon row-icon-btn sub-row-delete"
-                onClick={() => setDeleteTarget(s)} title={t('common_delete')} aria-label={`${t('common_delete')}: ${s.name}`}>
-          <Icon name="trash-2" size={14} />
-        </button>
-      </span>
-    </div>
+          <button type="button" className="btn ghost icon row-icon-btn sub-row-delete"
+                  onClick={() => setDeleteTarget(s)} title={t('common_delete')} aria-label={`${t('common_delete')}: ${s.name}`}>
+            <Icon name="trash-2" size={14} />
+          </button>
+        </span>
+      </div>
+    </Folding>
   );
 
   return (
@@ -277,7 +288,7 @@ export default function Subscriptions() {
       {failed.subs && subs.length > 0 && <LoadError stale title={t('load_err_stale')} onRetry={reload} />}
 
       {subs.length === 0 && failed.subs ? (
-        <div className="card" style={{ marginBottom: 20 }}><LoadError title={t('sub_err_load')} onRetry={reload} /></div>
+        <div className="card" style={{ marginBottom: 20 }}><LoadError title={t('sub_err_load')} onRetry={retry} /></div>
       ) : subs.length === 0 ? (
         <EmptyState icon="repeat" title={t('sub_none_title')} body={t('sub_no_subs')}
           action={<button className="btn primary" onClick={openAdd}><Icon name="plus" size={14} /> {t('sub_add_btn')}</button>} />
@@ -292,13 +303,15 @@ export default function Subscriptions() {
               <p className="muted sub-card-empty">{t('sub_upcoming_none')}</p>
             ) : (
               <ol className="sub-upcoming">
-                {upcoming.map(s => (
-                  <li key={s.subscription_id}>
-                    <span className={`sub-when${daysUntil(s.next) <= 1 ? ' soon' : ''}`}>{dateLabel(s.next)}</span>
-                    <span className="sub-name">{s.name}</span>
-                    <span className="mono tnum">{amountOf(s.amount)}</span>
-                  </li>
-                ))}
+                <AnimatePresence initial={false}>
+                  {upcoming.map(s => (
+                    <Folding as="li" key={s.subscription_id}><div className="sub-upcoming-row">
+                      <span className={`sub-when${daysUntil(s.next) <= 1 ? ' soon' : ''}`}>{dateLabel(s.next)}</span>
+                      <span className="sub-name">{s.name}</span>
+                      <span className="mono tnum">{amountOf(s.amount)}</span>
+                    </div></Folding>
+                  ))}
+                </AnimatePresence>
               </ol>
             )}
           </section>
@@ -307,13 +320,11 @@ export default function Subscriptions() {
             <div className="sub-card-head">
               <h2 className="h2" id="sub-all">{t('sub_all')}</h2>
             </div>
-            <div className="sub-list">{withNext.map(subRow)}</div>
-            {paused.length > 0 && (
-              <>
-                <h3 className="sub-group-label">{t('sub_paused_group').replace('{n}', paused.length)}</h3>
-                <div className="sub-list">{paused.map(subRow)}</div>
-              </>
-            )}
+            <div className="sub-list"><AnimatePresence initial={false}>{withNext.map(subRow)}</AnimatePresence></div>
+            <Collapse open={paused.length > 0}>
+              <h3 className="sub-group-label">{t('sub_paused_group').replace('{n}', paused.length)}</h3>
+              <div className="sub-list"><AnimatePresence initial={false}>{paused.map(subRow)}</AnimatePresence></div>
+            </Collapse>
           </section>
         </>
       )}

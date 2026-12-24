@@ -212,7 +212,7 @@ export default function Savings() {
   const [historyOpen, setHistoryOpen]   = useState({});
   const [history, setHistory]           = useState({});
   const [loadFailed, setLoadFailed]     = useState(false);
-  const intro = useIntro(!loading);
+  const intro = useIntro('savings', !loading);
 
   // undefined while loading, 'failed' when the request did, otherwise the list. A failure must
   // not turn into an empty list: "No transfers yet" is a claim about the money.

@@ -19,6 +19,10 @@ import Modal from './Modal';
 // scroll from flipping the page out from under someone who is reading.
 const SWIPE_MIN_DISTANCE = 45;
 const SWIPE_RATIO = 1.2;
+// A quick flick counts even when it is short: speed in px per ms. The small floor keeps a
+// tap with a slight slip from turning the page.
+const FLICK_MIN_SPEED = 0.11;
+const FLICK_MIN_DISTANCE = 10;
 
 export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
   const { t, lang } = useI18n();
@@ -48,7 +52,7 @@ export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
 
   const onTouchStart = (e) => {
     const p = e.touches[0];
-    touch.current = { x: p.clientX, y: p.clientY };
+    touch.current = { x: p.clientX, y: p.clientY, at: e.timeStamp };
   };
 
   const onTouchEnd = (e) => {
@@ -56,9 +60,11 @@ export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
     const p = e.changedTouches[0];
     const dx = p.clientX - touch.current.x;
     const dy = p.clientY - touch.current.y;
+    const elapsed = Math.max(1, e.timeStamp - touch.current.at);
     touch.current = null;
 
-    if (Math.abs(dx) < SWIPE_MIN_DISTANCE) return;
+    const flick = Math.abs(dx) >= FLICK_MIN_DISTANCE && Math.abs(dx) / elapsed > FLICK_MIN_SPEED;
+    if (Math.abs(dx) < SWIPE_MIN_DISTANCE && !flick) return;
     // A mostly-vertical drag is someone scrolling the body copy, not changing page.
     if (Math.abs(dx) < Math.abs(dy) * SWIPE_RATIO) return;
 

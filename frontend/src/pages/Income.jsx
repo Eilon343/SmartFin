@@ -1,4 +1,5 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
+import { AnimatePresence } from 'motion/react';
 import AmountField, { enteredAmount, OriginalAmount } from '../components/AmountField';
 import { useI18n } from '../context/I18nContext';
 import { currentMonth } from '../lib/month';
@@ -10,6 +11,7 @@ import Modal from '../components/ui/Modal';
 import { money } from '../lib/money';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
+import Folding from '../components/ui/Folding';
 import LoadError from '../components/ui/LoadError';
 import PeriodOptions from '../components/ui/PeriodOptions';
 import Sk from '../components/ui/Skeleton';
@@ -84,21 +86,31 @@ export default function Income() {
   const [error, setError] = useState('');
   const [loadFailed, setLoadFailed] = useState(false);
 
+  // Only the newest request may fill the list, and it says which period it filled.
+  const requestSeq = useRef(0);
+  const [loadedMonth, setLoadedMonth] = useState(null);
   const reload = useCallback(() => {
-    setLoading(true);
+    const seq = ++requestSeq.current;
+    const newest = () => seq === requestSeq.current;
     Promise.all([
       api.get(`/income?month=${month}`),
       api.get(`/income/summary?month=${month}`),
     ])
       .then(([r1, r2]) => {
+        if (!newest()) return;
         setEntries(r1.data);
         setSummary(r2.data);
         setLoadFailed(false);
       })
       // Clear the last period's rows: they would sit under this period's name.
-      .catch(() => { setEntries([]); setSummary(null); setLoadFailed(true); })
-      .finally(() => setLoading(false));
+      .catch(() => { if (newest()) { setEntries([]); setSummary(null); setLoadFailed(true); } })
+      .finally(() => { if (newest()) { setLoadedMonth(month); setLoading(false); } });
   }, [month]);
+  // While another period loads, the old list stays (no jump) but is dimmed and its totals
+  // hidden, so it is never read as the new period's.
+  const stale = loadedMonth !== null && loadedMonth !== month && !loadFailed;
+  // A failed load leaves no list to keep on screen, so the skeleton shows the retry is under way.
+  const retry = () => { setLoading(true); reload(); };
 
   useEffect(() => { reload(); }, [reload]);
 
@@ -173,7 +185,8 @@ export default function Income() {
     }
   }
 
-  if (loading) return (
+  // An error belongs to the period that failed: once another is chosen, that one is loading.
+  if (loading || (loadFailed && loadedMonth !== month)) return (
     <div className="view-enter">
       <Sk width="25%" height={28} style={{ marginBottom: 8 }} />
       <Sk width="55%" height={13} style={{ marginBottom: 24 }} />
@@ -208,7 +221,7 @@ export default function Income() {
           </select>
           <Icon name="calendar" size={14} color="var(--text-2)" className="period-select-icon" />
         </div>
-        {!loadFailed && <p className="exp-summary">
+        {!loadFailed && !stale && <p className="exp-summary">
           <strong className="mono tnum">{money(summary?.total ?? 0)}</strong> {t('inc_summary_total')}
           {' · '}{t('inc_summary_fixed')} <span className="mono tnum">{money(summary?.fixed_total ?? 0)}</span>
           {' · '}{t('inc_summary_var')} <span className="mono tnum">{money(summary?.variable_total ?? 0)}</span>
@@ -216,59 +229,63 @@ export default function Income() {
       </div>
 
       {/* Entries */}
-      <div className="card" style={{ overflow: 'hidden' }}>
+      <div className="card" aria-busy={stale || undefined} style={{ overflow: 'hidden', opacity: stale ? 0.5 : 1, transition: 'opacity .15s' }}>
         <div className="between" style={{ padding: '18px 22px' }}>
           <h2 className="h2">{t('inc_entries')}</h2>
         </div>
 
         {loadFailed ? (
-          <LoadError title={t('inc_err_load')} body="" onRetry={reload} />
+          <LoadError title={t('inc_err_load')} body="" onRetry={retry} />
         ) : entries.length === 0 ? (
           <EmptyState compact icon="wallet" title={t('inc_none_title')} body={t('inc_none_body')} />
         ) : (
-          <div style={{ padding: '0 22px 14px' }}>
-            {entries.map(entry => (
-              <div key={entry.income_id} className="inc-row">
-                <div className="inc-icon">
-                  <Icon name="trending-up" size={16} />
-                </div>
-                <div className="stack inc-text">
-                  <span className="inc-source">{entry.source}</span>
-                  <span className="muted-2 inc-meta">
-                    {new Date(`${entry.month}-01T00:00:00`).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'long', year: 'numeric' })}
-                    {entry.description ? ` · ${entry.description}` : ''}
-                    <OriginalAmount row={entry} before=" · " />
-                  </span>
-                </div>
-                <span className="mono tnum inc-amount" style={{ fontSize: 14 }}>
-                  <bdi dir="ltr">{entry.currency !== 'ILS' ? `${entry.currency} ` : '₪'}{fmtNum(entry.amount)}</bdi>
-                </span>
-                {/* Badge and the two actions travel together so they can drop to a second
-                    line as one group on a phone, instead of squeezing the source name to
-                    nothing between them. */}
-                <div className="inc-actions">
-                  <TypeBadge type={entry.type} />
-                  <button
-                    className="btn ghost icon"
-                    style={{ width: 40, height: 40, color: 'var(--text-2)' }}
-                    onClick={() => openEdit(entry)}
-                    title={t('common_edit')}
-                    aria-label={`${t('common_edit')}: ${entry.source}`}
-                  >
-                    <Icon name="edit-2" size={13} />
-                  </button>
-                  <button
-                    className="btn ghost icon"
-                    style={{ width: 40, height: 40, color: 'var(--rose)' }}
-                    onClick={() => setDeleteTarget(entry)}
-                    title={t('common_delete')}
-                    aria-label={`${t('common_delete')}: ${entry.source}`}
-                  >
-                    <Icon name="trash-2" size={13} />
-                  </button>
-                </div>
-              </div>
-            ))}
+          <div key={loadedMonth} style={{ padding: '0 22px 14px' }}>
+            <AnimatePresence initial={false}>
+              {entries.map(entry => (
+                <Folding as="div" key={entry.income_id} className="fold-row">
+                  <div className="inc-row">
+                    <div className="inc-icon">
+                      <Icon name="trending-up" size={16} />
+                    </div>
+                    <div className="stack inc-text">
+                      <span className="inc-source">{entry.source}</span>
+                      <span className="muted-2 inc-meta">
+                        {new Date(`${entry.month}-01T00:00:00`).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'long', year: 'numeric' })}
+                        {entry.description ? ` · ${entry.description}` : ''}
+                        <OriginalAmount row={entry} before=" · " />
+                      </span>
+                    </div>
+                    <span className="mono tnum inc-amount" style={{ fontSize: 14 }}>
+                      <bdi dir="ltr">{entry.currency !== 'ILS' ? `${entry.currency} ` : '₪'}{fmtNum(entry.amount)}</bdi>
+                    </span>
+                    {/* Badge and the two actions travel together so they can drop to a second
+                        line as one group on a phone, instead of squeezing the source name to
+                        nothing between them. */}
+                    <div className="inc-actions">
+                      <TypeBadge type={entry.type} />
+                      <button
+                        className="btn ghost icon"
+                        style={{ width: 40, height: 40, color: 'var(--text-2)' }}
+                        onClick={() => openEdit(entry)}
+                        title={t('common_edit')}
+                        aria-label={`${t('common_edit')}: ${entry.source}`}
+                      >
+                        <Icon name="edit-2" size={13} />
+                      </button>
+                      <button
+                        className="btn ghost icon"
+                        style={{ width: 40, height: 40, color: 'var(--rose)' }}
+                        onClick={() => setDeleteTarget(entry)}
+                        title={t('common_delete')}
+                        aria-label={`${t('common_delete')}: ${entry.source}`}
+                      >
+                        <Icon name="trash-2" size={13} />
+                      </button>
+                    </div>
+                  </div>
+                </Folding>
+              ))}
+            </AnimatePresence>
           </div>
         )}
       </div>

@@ -678,7 +678,7 @@ export default function Dashboard() {
   const [recurring, setRecurring] = useState(null);
   const [balances, setBalances] = useState(null);
   const [loading, setLoading] = useState(true);
-  const intro = useIntro(!loading);
+  const intro = useIntro('dashboard', !loading);
   const [error, setError] = useState('');
   // Which of the page's other requests failed on the last load, by name. Each section says so
   // itself instead of drawing a zero or "none yet".

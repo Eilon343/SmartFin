@@ -162,7 +162,8 @@ body { -webkit-touch-callout: none; }
 .container { max-width: 1320px; margin: 0 auto; padding: 28px 32px 120px; }
 
 /* login google button */
-.google-btn:hover { background: var(--hover-bg-2) !important; border-color: var(--line-2) !important; }
+/* Hover styles only where a pointer hovers: a tap would leave them stuck on. */
+@media (hover: hover) and (pointer: fine) { .google-btn:hover { background: var(--hover-bg-2) !important; border-color: var(--line-2) !important; } }
 .google-btn:active { background: var(--hover-bg) !important; }
 /* google overlay: opacity 0.01 (not 0) so Chrome forwards pointer events to the iframe */
 .google-overlay { position: absolute; inset: 0; opacity: 0.01; cursor: pointer; overflow: hidden; border-radius: 12px; }
@@ -178,7 +179,8 @@ body { -webkit-touch-callout: none; }
   transition: background .15s ease, color .15s ease;
   user-select: none;
 }
-.nav-item:hover { background: var(--hover-bg); color: var(--text-1); }
+@media (hover: hover) and (pointer: fine) { .nav-item:hover { background: var(--hover-bg); color: var(--text-1); } }
+.nav-item:active { background: var(--hover-bg-2); transition-duration: 0s; }
 a.nav-item { text-decoration: none; }
 .nav-item:focus-visible, .btn:focus-visible, .mobile-nav-item:focus-visible, .fab:focus-visible, .seg button:focus-visible {
   outline: 2px solid var(--emerald); outline-offset: 2px;
@@ -189,7 +191,7 @@ a.nav-item { text-decoration: none; }
   background: var(--input-bg); border: 1px solid var(--line-2);
   color: var(--text-2); font: inherit; font-size: 13px;
 }
-.sidebar-signout:hover { color: var(--text-0); }
+@media (hover: hover) and (pointer: fine) { .sidebar-signout:hover { color: var(--text-0); } }
 .sidebar-signout:focus-visible { outline: 2px solid var(--emerald); outline-offset: 2px; }
 .nav-item.active { background: var(--hover-bg-2); color: var(--text-0); }
 .nav-item.active .nav-dot { opacity: 1; }
@@ -230,19 +232,20 @@ a.nav-item { text-decoration: none; }
   background: var(--hover-bg-2); color: var(--text-1);
   border: 1px solid var(--line-2); cursor: pointer;
   font: 500 var(--fs-sm)/1 var(--font-sans);
-  transition: background-color .15s, border-color .15s, transform .05s;
+  transition: background-color .15s, border-color .15s, transform .16s cubic-bezier(.2,.8,.2,1);
 }
-.btn:hover { background: var(--hover-bg); color: var(--text-0); }
-.btn:active { transform: translateY(1px); }
+@media (hover: hover) and (pointer: fine) { .btn:hover { background: var(--hover-bg); color: var(--text-0); } }
+/* The tap flash is off (see html above), so everything pressable answers a press itself. */
+.btn:active:not(:disabled) { transform: scale(.97); }
 .btn.primary { background: var(--emerald-btn); color: #ffffff; border-color: transparent; font-weight: 600; }
-.btn.primary:hover { filter: brightness(1.08); }
+@media (hover: hover) and (pointer: fine) { .btn.primary:hover { filter: brightness(1.08); } }
 .btn.icon { width: 36px; padding: 0; justify-content: center; }
 .btn.ghost { background: transparent; border-color: transparent; }
-.btn.ghost:hover { background: var(--hover-bg); }
+@media (hover: hover) and (pointer: fine) { .btn.ghost:hover { background: var(--hover-bg); } }
 .btn.danger { background: var(--rose-soft); color: var(--rose); border-color: color-mix(in srgb, var(--rose) 40%, transparent); }
-.btn.danger:hover { background: var(--danger-btn); color: #fff; }
+@media (hover: hover) and (pointer: fine) { .btn.danger:hover { background: var(--danger-btn); color: #fff; } }
 .btn.danger-solid { background: var(--danger-btn); color: #fff; border-color: var(--danger-btn); }
-.btn.danger-solid:hover { filter: brightness(1.08); }
+@media (hover: hover) and (pointer: fine) { .btn.danger-solid:hover { filter: brightness(1.08); } }
 
 .confirm { padding: var(--sp-5); }
 .confirm-title { font-size: var(--fs-lg); margin-bottom: var(--sp-2); }
@@ -274,7 +277,7 @@ a.nav-item { text-decoration: none; }
   font-size: 13.5px;
   transition: background .12s;
 }
-.tx-row:hover { background: var(--hover-bg); }
+@media (hover: hover) and (pointer: fine) { .tx-row:hover { background: var(--hover-bg); } }
 .tx-row.head {
   color: var(--text-2); font-size: var(--fs-xs);
   font-weight: 600; border-top: none;
@@ -405,12 +408,15 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; min-height:
 .seg button {
   height: 30px; padding: 0 12px; border: 0; background: transparent; color: var(--text-2);
   font: 500 var(--fs-sm) var(--font-sans); border-radius: 7px; cursor: pointer;
+  transition: opacity .15s;
 }
 .seg button.on { background: var(--card); color: var(--text-0); box-shadow: var(--shadow-card); }
+.seg button:active { opacity: .6; transition-duration: 0s; }
 
 /* category card */
-.cat-card { display: flex; flex-direction: column; gap: 12px; cursor: pointer; transition: border-color .15s; }
-.cat-card:hover { border-color: var(--line-2); }
+.cat-card { display: flex; flex-direction: column; gap: 12px; cursor: pointer; transition: border-color .15s, transform .16s cubic-bezier(.2,.8,.2,1); }
+@media (hover: hover) and (pointer: fine) { .cat-card:hover { border-color: var(--line-2); } }
+.cat-card:active { transform: scale(.98); }
 .cat-icon {
   width: 40px; height: 40px; border-radius: 10px;
   display: flex; align-items: center; justify-content: center;
@@ -427,9 +433,10 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; min-height:
 .sub-icon { width: 36px; height: 36px; border-radius: var(--r-sm); display: grid; place-items: center;
   background: var(--hover-bg-2); color: var(--text-1); }
 .sub-main { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; min-width: 0;
-  cursor: pointer; padding: 4px 0; border-radius: var(--r-sm); }
+  cursor: pointer; padding: 4px 0; border-radius: var(--r-sm); transition: opacity .15s; }
 .sub-main:focus-visible { outline: 2px solid var(--emerald); outline-offset: 2px; }
-.sub-main:hover .sub-name { text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) { .sub-main:hover .sub-name { text-decoration: underline; text-underline-offset: 3px; } }
+.sub-main:active { opacity: .6; transition-duration: 0s; }
 .sub-name-line { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .sub-name { font-weight: 500; font-size: var(--fs-sm); color: var(--text-0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .sub-chip { font-size: 12px; padding: 2px 6px; flex-shrink: 0; }
@@ -444,9 +451,9 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; min-height:
 .sub-list { padding: 0 18px 8px; }
 .sub-group-label { margin: 8px 22px 0; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); }
 .sub-upcoming { list-style: none; margin: 0; padding: 0 22px 14px; }
-.sub-upcoming li { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 12px; align-items: baseline;
+.sub-upcoming-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 12px; align-items: baseline;
   padding: 8px 0; border-bottom: 1px solid var(--row-divider); font-size: var(--fs-sm); }
-.sub-upcoming li:last-child { border-bottom: none; }
+.sub-upcoming li:last-child .sub-upcoming-row { border-bottom: none; }
 .sub-when { color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; }
 .sub-when.soon { color: var(--amber); font-weight: 600; }
 .form-error { background: color-mix(in srgb, var(--rose) 12%, transparent); border: 1px solid color-mix(in srgb, var(--rose) 40%, transparent);
@@ -505,9 +512,10 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; min-height:
     gap: 3px; flex: 1; min-height: 52px; padding: 4px 2px; border-radius: 12px;
     font: 600 var(--fs-xs)/1.2 var(--font-sans); text-decoration: none;
     color: var(--text-2); border: none; background: transparent; cursor: pointer;
-    transition: color .15s;
+    transition: color .15s, opacity .15s;
   }
   .mobile-nav-item.active { color: var(--emerald); }
+  .mobile-nav-item:not(.mobile-nav-log):active { opacity: .6; transition-duration: 0s; }
   .mobile-nav-log { color: var(--text-1); }
   .mobile-nav-log-btn {
     display: grid; place-items: center; width: 40px; height: 30px; border-radius: 10px;
@@ -542,7 +550,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; min-height:
   box-shadow: var(--fab-shadow);
   transition: filter .15s;
 }
-.fab:hover { filter: brightness(1.08); }
+@media (hover: hover) and (pointer: fine) { .fab:hover { filter: brightness(1.08); } }
 
 /* visually hidden, still read by screen readers */
 .sr-only {
@@ -577,6 +585,9 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; min-height:
 .log-hint { color: var(--rose); font-size: 14px; text-align: center; margin: 6px 0 0; }
 .log-amount + .field, .log-hint + .field { margin-top: 20px; }
 .log-cats { border: 0; padding: 0; margin: 0 0 16px; min-width: 0; }
+/* The box clips while it folds; the padding leaves room for a chip's focus ring. */
+.log-cats-fold { margin-inline: -4px; }
+.log-cats-fold > .log-cats { padding-inline: 4px; }
 .field-label { font-size: 13px; font-weight: 600; color: var(--text-2); padding: 0; margin-bottom: 8px; }
 .log-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .log-chip {
@@ -613,6 +624,12 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; min-height:
 /* A box whose height Motion animates (ui/Collapse, expense rows). Its content must not spill
    out while it is shorter than it. */
 .collapse { overflow: hidden; }
+/* A folding row clips its content, so it is 4px wider each side to leave room for a focus
+   ring. Each row is the last child of its own box, so the divider is decided by the box. */
+.fold-row { margin-inline: -4px; padding-inline: 4px; }
+.fold-row > .sub-row { border-bottom: 1px solid var(--row-divider); }
+.fold-row:last-child > .sub-row { border-bottom: none; }
+.fold-row > button.sub-row:focus-visible { outline: 2px solid var(--emerald); outline-offset: -2px; }
 
 /* view switch animation */
 .view-enter { animation: viewIn .15s ease-out; }
@@ -733,8 +750,9 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; min-height:
 
 .clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .budget-foot { display: flex; align-items: center; justify-content: flex-end; gap: 16px; margin-top: 12px; font-size: var(--fs-sm); }
-.link-more { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; color: var(--emerald); font-weight: 600; text-decoration: none; }
-.link-more:hover { text-decoration: underline; }
+.link-more { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; color: var(--emerald); font-weight: 600; text-decoration: none; transition: opacity .15s; }
+@media (hover: hover) and (pointer: fine) { .link-more:hover { text-decoration: underline; } }
+.link-more:active { opacity: .6; transition-duration: 0s; }
 .link-more:focus-visible { outline: 2px solid var(--emerald); outline-offset: 2px; border-radius: 4px; }
 
 /* ── Expenses ── */
@@ -756,9 +774,10 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; min-height:
 .exp-rows { list-style: none; margin: 0; padding: 0; }
 .exp-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px;
   width: 100%; min-height: 60px; padding: 8px 16px; border: 0; border-top: 1px solid var(--row-divider);
-  background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+  background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; transition: background-color .15s; }
 .exp-rows li:first-child .exp-row { border-top: 0; }
-.exp-row:hover { background: var(--hover-bg); }
+@media (hover: hover) and (pointer: fine) { .exp-row:hover { background: var(--hover-bg); } }
+.exp-row:active { background: var(--hover-bg-2); transition-duration: 0s; }
 .exp-row:focus-visible { outline: 2px solid var(--emerald); outline-offset: -2px; }
 .exp-row-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--hover-bg-2); }
 .exp-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -786,8 +805,9 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; min-height:
 .cat-set-budget { color: var(--emerald); font-weight: 600; }
 .cat-new-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
   min-height: 140px; border: 1px dashed var(--line-2); background: transparent; color: var(--text-2);
-  font: 500 var(--fs-sm) var(--font-sans); cursor: pointer; }
-.cat-new-card:hover { border-color: var(--emerald); color: var(--text-0); }
+  font: 500 var(--fs-sm) var(--font-sans); cursor: pointer; transition: transform .16s cubic-bezier(.2,.8,.2,1); }
+@media (hover: hover) and (pointer: fine) { .cat-new-card:hover { border-color: var(--emerald); color: var(--text-0); } }
+.cat-new-card:active { transform: scale(.98); }
 .cat-new-card:focus-visible { outline: 2px solid var(--emerald); outline-offset: 2px; }
 .cat-idle-toggle { margin-top: 14px; gap: 6px; min-height: 44px; color: var(--text-1); }
 
@@ -833,8 +853,9 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; min-height:
 .rec-list { list-style: none; margin: 0; padding: 0; }
 .rec-list li + li { border-top: 1px solid var(--row-divider); }
 .rec-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto; align-items: center; gap: 12px;
-  min-height: 48px; padding: 4px 8px; margin: 0 -8px; border-radius: 8px; color: inherit; text-decoration: none; }
-.rec-row:hover { background: var(--hover-bg); }
+  min-height: 48px; padding: 4px 8px; margin: 0 -8px; border-radius: 8px; color: inherit; text-decoration: none; transition: background-color .15s; }
+@media (hover: hover) and (pointer: fine) { .rec-row:hover { background: var(--hover-bg); } }
+.rec-row:active { background: var(--hover-bg-2); transition-duration: 0s; }
 .rec-row:focus-visible { outline: 2px solid var(--emerald); outline-offset: -2px; }
 .rec-row-label { font-weight: 500; }
 .rec-row-count { font-size: var(--fs-xs); }
@@ -854,7 +875,8 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; min-height:
 .goal-type { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 4px;
   background: var(--input-bg); border: 1px solid var(--line-2); border-radius: 12px; }
 .goal-type-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 8px;
-  border: 0; border-radius: 9px; background: transparent; color: var(--text-2); font: inherit; cursor: pointer; }
+  border: 0; border-radius: 9px; background: transparent; color: var(--text-2); font: inherit; cursor: pointer; transition: transform .16s cubic-bezier(.2,.8,.2,1); }
+.goal-type-btn:active { transform: scale(.97); }
 .goal-type-btn[aria-pressed="true"] { background: var(--card); color: var(--emerald); box-shadow: var(--shadow-card); }
 .goal-type-label { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .goal-type-btn[aria-pressed="true"] .goal-type-label { color: var(--text-0); }

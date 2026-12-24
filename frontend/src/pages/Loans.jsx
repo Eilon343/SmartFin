@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import { AnimatePresence } from 'motion/react';
 import { useI18n } from '../context/I18nContext';
 import api from '../api/client';
 import Icon from '../components/ui/Icon';
@@ -8,6 +9,7 @@ import LoadError from '../components/ui/LoadError';
 import Sk from '../components/ui/Skeleton';
 import { money as fmt } from '../lib/money';
 import EmptyState from '../components/ui/EmptyState';
+import Folding from '../components/ui/Folding';
 
 // Loans are manual entry: the bank scraper does not report balances, rates or remaining
 // payments. What sync does see — the monthly repayment debit — is offered as a starting
@@ -214,31 +216,34 @@ export default function Loans() {
           <EmptyState compact icon="landmark" body={t(detected?.length > 0 ? 'loan_none' : 'loan_none_plain')} />
         ) : (
           <div style={{ padding: '0 22px 14px' }}>
-            {loans.map(l => (
-              <button
-                key={l.loan_id}
-                className="sub-row"
-                style={{ width: '100%', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'start', color: 'inherit', font: 'inherit' }}
-                onClick={() => setDetail(l)}
-                aria-label={`${l.lender} — ${t('loan_details')}`}
-              >
-                <div style={{ width: 36, height: 36, borderRadius: 9, background: 'var(--hover-bg-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <Icon name={TYPE_ICON[l.loan_type] || 'landmark'} size={16} />
-                </div>
-                <div className="stack" style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ fontWeight: 500, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.lender}</span>
-                  <span className="muted-2" style={{ fontSize: 12 }}>
-                    {l.finished ? `${t('loan_finished')} · ` : ''}{t(`loan_type_${l.loan_type}`)}
-                    {l.monthly_payment ? ` · ${fmt(l.monthly_payment)}/${t('loan_per_month')}` : ''}
-                    {l.next_payment_date ? ` · ${t('loan_next')} ${fmtDate(l.next_payment_date, lang)}` : ''}
-                  </span>
-                </div>
-                <div className="stack" style={{ alignItems: 'flex-end' }}>
-                  <span className="mono tnum" style={{ fontSize: 13 }} dir="ltr">{fmt(l.outstanding_balance)}</span>
-                  <span className="muted-2" style={{ fontSize: 12 }}>{t('loan_outstanding')}</span>
-                </div>
-              </button>
-            ))}
+            <AnimatePresence initial={false}>
+              {loans.map(l => (
+                <Folding as="div" key={l.loan_id} className="fold-row">
+                  <button
+                    className="sub-row"
+                    style={{ width: '100%', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'start', color: 'inherit', font: 'inherit' }}
+                    onClick={() => setDetail(l)}
+                    aria-label={`${l.lender} — ${t('loan_details')}`}
+                  >
+                    <div style={{ width: 36, height: 36, borderRadius: 9, background: 'var(--hover-bg-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <Icon name={TYPE_ICON[l.loan_type] || 'landmark'} size={16} />
+                    </div>
+                    <div className="stack" style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ fontWeight: 500, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.lender}</span>
+                      <span className="muted-2" style={{ fontSize: 12 }}>
+                        {l.finished ? `${t('loan_finished')} · ` : ''}{t(`loan_type_${l.loan_type}`)}
+                        {l.monthly_payment ? ` · ${fmt(l.monthly_payment)}/${t('loan_per_month')}` : ''}
+                        {l.next_payment_date ? ` · ${t('loan_next')} ${fmtDate(l.next_payment_date, lang)}` : ''}
+                      </span>
+                    </div>
+                    <div className="stack" style={{ alignItems: 'flex-end' }}>
+                      <span className="mono tnum" style={{ fontSize: 13 }} dir="ltr">{fmt(l.outstanding_balance)}</span>
+                      <span className="muted-2" style={{ fontSize: 12 }}>{t('loan_outstanding')}</span>
+                    </div>
+                  </button>
+                </Folding>
+              ))}
+            </AnimatePresence>
           </div>
         )}
       </div>

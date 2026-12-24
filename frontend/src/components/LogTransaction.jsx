@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import api from '../api/client';
 import Icon from './ui/Icon';
 import BottomSheet from './ui/BottomSheet';
+import Collapse from './ui/Collapse';
 import { useI18n } from '../context/I18nContext';
 import { catIcon } from '../lib/categories';
 import { useSettings } from '../context/SettingsContext';
@@ -65,7 +66,6 @@ export default function LogTransaction({ open, onClose, onSaved }) {
     if (open) {
       setDay(daysAgo(0));
       setShowAllCats(false);
-      setTab('expense');
       setAmount('');
       setDescription('');
       setCategoryId('');
@@ -73,6 +73,9 @@ export default function LogTransaction({ open, onClose, onSaved }) {
       setTriedSave(false);
       loadCategories();
     }
+    // Reset on the way out, not in: changed while the sheet opens, the categories would fold
+    // open as it slides up. The closing sheet keeps showing what it showed.
+    else setTab('expense');
   }, [open, loadCategories]);
 
   const ranked = [...categories].sort((a, b) =>
@@ -194,7 +197,7 @@ export default function LogTransaction({ open, onClose, onSaved }) {
             />
           </div>
 
-          {tab === 'expense' && (
+          <Collapse open={tab === 'expense'} className="log-cats-fold">
             <fieldset className="log-cats">
               <legend className="field-label">{t('log_category')}</legend>
               {catsFailed ? (
@@ -229,7 +232,7 @@ export default function LogTransaction({ open, onClose, onSaved }) {
                 </div>
               )}
             </fieldset>
-          )}
+          </Collapse>
 
           {error && <p className="log-hint" role="alert">{error}</p>}
         </div>

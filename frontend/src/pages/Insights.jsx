@@ -520,7 +520,7 @@ export default function Insights() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const intro = useIntro(!loading && !!data);
+  const intro = useIntro('insights', !loading && !!data);
   const abortRef = useRef(null);
 
   const load = useCallback(() => {

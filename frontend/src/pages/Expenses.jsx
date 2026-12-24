@@ -1,7 +1,6 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AnimatePresence, useIsPresent } from 'motion/react';
-import * as m from 'motion/react-m';
+import { AnimatePresence } from 'motion/react';
 import AmountField, { enteredAmount, OriginalAmount } from '../components/AmountField';
 import { useI18n } from '../context/I18nContext';
 import { useSettings } from '../context/SettingsContext';
@@ -13,10 +12,10 @@ import PageHeader from '../components/ui/PageHeader';
 import Sk from '../components/ui/Skeleton';
 import Toast from '../components/ui/Toast';
 import EmptyState from '../components/ui/EmptyState';
+import Folding from '../components/ui/Folding';
 import PeriodOptions from '../components/ui/PeriodOptions';
 import { errorToast } from '../components/ui/toastTone';
 import { money } from '../lib/money';
-import { SLIDE_OUT } from '../lib/motion';
 import { catIcon, catColor } from '../lib/categories';
 
 const EMPTY_FORM = { description: '', amount: '', currency: 'ILS', category_id: '' };
@@ -46,20 +45,6 @@ function SourceBadge({ e }) {
   // Apple Pay logging was removed, but historical rows keep the source value.
   const label = e.source === 'apple_pay' ? 'Apple Pay' : e.source === 'web' ? t('web') : e.source === 'manual' ? t('manual') : t('bot');
   return <span className="vr src-manual">{label}</span>;
-}
-
-// A row, or a whole day, that arrives or leaves takes its height with it, so the list closes
-// up and opens instead of jumping. On the way out it is already gone for keyboard and clicks.
-function Folding({ as, className, label, children }) {
-  const present = useIsPresent();
-  const Tag = m[as];
-  return (
-    <Tag className={`collapse ${className || ''}`} aria-label={label} inert={!present}
-      initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
-      transition={SLIDE_OUT}>
-      {children}
-    </Tag>
-  );
 }
 
 const without = (set, id) => { const next = new Set(set); next.delete(id); return next; };

@@ -121,8 +121,12 @@ export default function Categories() {
   const month = currentCycle(settings);
   const [budgets, setBudgets] = useState([]);
   const [expenses, setExpenses] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const intro = useIntro(!loading);
+  // The period on screen. A refresh of the same one keeps the cards where they are; the
+  // skeleton is only for a period that has not arrived yet.
+  const [loadedMonth, setLoadedMonth] = useState(null);
+  const loading = loadedMonth !== month;
+  const requestSeq = useRef(0);
+  const intro = useIntro('categories', !loading);
   const [openBudget, setOpenBudget] = useState(null);
   const [newCatOpen, setNewCatOpen] = useState(false);
   const [toast, setToast] = useState('');
@@ -130,16 +134,20 @@ export default function Categories() {
   const [failed, setFailed] = useState({ budgets: false, expenses: false });
 
   const load = useCallback(() => {
-    setLoading(true);
+    const seq = ++requestSeq.current;
     Promise.allSettled([
       api.get(`/budgets?month=${month}`),
       api.get(`/expenses?month=${month}`),
     ]).then(([b, e]) => {
+      if (seq !== requestSeq.current) return;
       setFailed({ budgets: b.status === 'rejected', expenses: e.status === 'rejected' });
       if (b.status === 'fulfilled') setBudgets((b.value.data.budgets || []).slice().sort((a, z) => a.category.localeCompare(z.category)));
       if (e.status === 'fulfilled') setExpenses(Array.isArray(e.value.data) ? e.value.data : []);
-    }).finally(() => setLoading(false));
+      setLoadedMonth(month);
+    });
   }, [month]);
+  // With no cards to keep on screen, the skeleton shows that the retry is under way.
+  const retry = () => { setLoadedMonth(null); load(); };
 
   useEffect(() => { load(); }, [load]);
 
@@ -232,7 +240,7 @@ export default function Categories() {
 
       {failed.budgets && budgets.length > 0 && <LoadError stale title={t('load_err_stale')} onRetry={load} />}
       {failed.budgets && budgets.length === 0 && (
-        <div className="card"><LoadError title={t('cat_err_load')} onRetry={load} /></div>
+        <div className="card"><LoadError title={t('cat_err_load')} onRetry={retry} /></div>
       )}
 
       {totalSpent > 0 && (
