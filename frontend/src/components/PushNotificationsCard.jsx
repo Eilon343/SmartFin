@@ -63,7 +63,7 @@ export default function PushNotificationsCard() {
   return (
     <div className="card card-pad-lg" style={{ marginBottom: 20 }}>
       <h3 className="h2" style={{ marginBottom: 4 }}>{t('settings_push')}</h3>
-      <div className="muted" style={{ fontSize: 13, marginBottom: 16 }}>{t('settings_push_sub')}</div>
+      <div className="muted" style={{ fontSize: 'var(--fs-meta)', marginBottom: 16 }}>{t('settings_push_sub')}</div>
 
       <div className="between" style={{ paddingTop: 14, borderTop: '1px solid var(--line)', gap: 12, flexWrap: 'wrap' }}>
         <div className="row">
@@ -73,7 +73,7 @@ export default function PushNotificationsCard() {
               background: enabled ? 'var(--emerald)' : 'var(--text-3)',
             }}
           />
-          <span style={{ fontSize: 14 }}>
+          <span style={{ fontSize: 'var(--fs-sm)' }}>
             {enabled ? t('settings_push_on') : t('settings_push_off')}
           </span>
         </div>
@@ -98,7 +98,7 @@ export default function PushNotificationsCard() {
       </div>
 
       {hint && !enabled && (
-        <div className="muted-2" style={{ fontSize: 12, marginTop: 10 }}>{hint}</div>
+        <div className="muted-2" style={{ fontSize: 'var(--fs-xs)', marginTop: 10 }}>{hint}</div>
       )}
 
       <Toast msg={toast} onDone={() => setToast('')} />

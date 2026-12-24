@@ -95,7 +95,7 @@ function CycleSettingsCard() {
     <div className="card card-pad-lg" style={{ marginBottom: 20 }}>
       <div className="stack" style={{ gap: 4, marginBottom: 14 }}>
         <h3 className="h2">{t('settings_cycle')}</h3>
-        <span className="muted" style={{ fontSize: 12 }}>{t('settings_cycle_sub')}</span>
+        <span className="muted" style={{ fontSize: 'var(--fs-xs)' }}>{t('settings_cycle_sub')}</span>
       </div>
 
       {/* Without the saved days there is nothing true to show or to save over. */}
@@ -110,7 +110,7 @@ function CycleSettingsCard() {
         </button>
       </div>
 
-      <div className="muted" style={{ fontSize: 13, marginTop: 12 }}>
+      <div className="muted" style={{ fontSize: 'var(--fs-meta)', marginTop: 12 }}>
         {valid
           ? t('settings_cycle_preview')
               .replace('{start}', fmtDay(preview.start))
@@ -118,7 +118,7 @@ function CycleSettingsCard() {
           : t('settings_cycle_range_hint')}
       </div>
       </>}
-      {saved && <div role="status" style={{ color: 'var(--emerald)', fontSize: 13, marginTop: 8 }}>{t('settings_cycle_saved')}</div>}
+      {saved && <div role="status" style={{ color: 'var(--emerald)', fontSize: 'var(--fs-meta)', marginTop: 8 }}>{t('settings_cycle_saved')}</div>}
       {error && <div className="form-error" role="alert" style={{ marginTop: 8 }}>{error}</div>}
     </div>
   );
@@ -137,7 +137,7 @@ function ThemeToggle() {
         height: 36, padding: '0 12px', borderRadius: 999,
         background: 'var(--input-bg)', border: '1px solid var(--line-2)',
         color: 'var(--text-1)', cursor: 'pointer',
-        font: '500 13px var(--font-sans)',
+        font: '500 var(--fs-meta) var(--font-sans)',
         transition: 'background .2s',
       }}>
       {isDark ? <Icon name="moon" size={15} color="var(--indigo)" /> : <Icon name="sun" size={15} color="var(--amber)" />}
@@ -192,7 +192,7 @@ function BankConnectModal({ open, onClose, onSave }) {
     <Modal open={open} onClose={onClose} label={t('settings_bank_connect')}>
       <form onSubmit={submit} className="stack" style={{ gap: 14 }}>
         <div className="between">
-          <h3 className="h2" style={{ fontSize: 17 }}>{t('settings_bank_connect')}</h3>
+          <h3 className="h2">{t('settings_bank_connect')}</h3>
           <button type="button" className="btn ghost icon row-icon-btn" onClick={onClose} aria-label={t('common_close')}><Icon name="x" size={16} /></button>
         </div>
         {listFailed ? <LoadError compact title={t('settings_bank_err_companies')} onRetry={loadCompanies} /> : <div className="field">
@@ -263,17 +263,17 @@ function SyncFailureNotice({ failure }) {
         borderInlineStart: `3px solid ${urgent ? 'var(--rose)' : 'var(--amber)'}`,
       }}
     >
-      <span style={{ fontSize: 12.5, fontWeight: 500 }}>
+      <span style={{ fontSize: 'var(--fs-meta)', fontWeight: 500 }}>
         {t(`settings_bank_fail_${failure.code}`)}
       </span>
-      <span className="muted-2" style={{ fontSize: 12 }}>
+      <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>
         {t(`settings_bank_fix_${failure.code}`)}
       </span>
-      <span className="muted-2" style={{ fontSize: 12, opacity: 0.8 }}>
+      <span className="muted-2" style={{ fontSize: 'var(--fs-xs)', opacity: 0.8 }}>
         {failure.retrying ? t('settings_bank_fail_will_retry') : t('settings_bank_fail_no_retry')}
       </span>
       {failure.detail && (
-        <details style={{ fontSize: 12 }}>
+        <details style={{ fontSize: 'var(--fs-xs)' }}>
           <summary className="muted-2" style={{ cursor: 'pointer' }}>
             {t('settings_bank_fail_details')}
           </summary>
@@ -282,7 +282,7 @@ function SyncFailureNotice({ failure }) {
             style={{
               display: 'block', marginTop: 6, padding: 8, borderRadius: 6,
               background: 'var(--input-bg)', color: 'var(--text-1)',
-              fontSize: 12, lineHeight: 1.5, wordBreak: 'break-all', whiteSpace: 'pre-wrap',
+              fontSize: 'var(--fs-xs)', lineHeight: 1.5, wordBreak: 'break-all', whiteSpace: 'pre-wrap',
             }}
           >
             {failure.detail}
@@ -354,12 +354,12 @@ function BankSyncCard() {
   return (
     <div ref={cardRef} id="bank" className="card card-pad-lg" style={{ marginBottom: 20, scrollMarginTop: 72 }}>
       <h3 className="h2" style={{ marginBottom: 4 }}>{t('settings_bank')}</h3>
-      <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>{t('settings_bank_sub')}</div>
-      <div className="muted-2" style={{ fontSize: 12, marginBottom: 16 }}>{t('settings_bank_card_hint')}</div>
+      <div className="muted" style={{ fontSize: 'var(--fs-meta)', marginBottom: 8 }}>{t('settings_bank_sub')}</div>
+      <div className="muted-2" style={{ fontSize: 'var(--fs-xs)', marginBottom: 16 }}>{t('settings_bank_card_hint')}</div>
 
       {loadFailed && <LoadError compact title={t('settings_bank_err_load')} onRetry={load} />}
       {!loadFailed && connections.length === 0 && (
-        <div className="muted-2" style={{ fontSize: 13, marginBottom: 16 }}>{t('settings_bank_none')}</div>
+        <div className="muted-2" style={{ fontSize: 'var(--fs-meta)', marginBottom: 16 }}>{t('settings_bank_none')}</div>
       )}
 
       {connections.map(c => (
@@ -368,8 +368,8 @@ function BankSyncCard() {
               fit 360px, and without wrapping the buttons were pushed off the card. */}
           <div className="between conn-row" style={{ gap: 10, flexWrap: 'wrap' }}>
             <div className="stack" style={{ minWidth: 0, flex: '1 1 180px' }}>
-              <span style={{ fontWeight: 500, fontSize: 14 }}>{c.display_name || c.company_id}</span>
-              <span className="muted-2" style={{ fontSize: 12 }}>
+              <span style={{ fontWeight: 500, fontSize: 'var(--fs-sm)' }}>{c.display_name || c.company_id}</span>
+              <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>
                 <span style={{ color: statusColor(c.status) }}>{t(`settings_bank_status_${c.status}`)}</span>
                 {' · '}
                 {t('settings_bank_last_sync')}: {c.last_sync_at ? new Date(c.last_sync_at).toLocaleString() : t('settings_bank_last_sync_never')}
@@ -455,8 +455,8 @@ export default function Settings() {
                 <Icon name={r.icon} size={16} color="var(--text-1)" />
               </div>
               <div className="stack">
-                <span style={{ fontWeight: 500, fontSize: 14 }}>{r.name}</span>
-                <span className="muted-2" style={{ fontSize: 12 }}>{r.sub}</span>
+                <span style={{ fontWeight: 500, fontSize: 'var(--fs-sm)' }}>{r.name}</span>
+                <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>{r.sub}</span>
               </div>
             </div>
             <div className="row" style={{ gap: 12 }}>
@@ -484,7 +484,7 @@ export default function Settings() {
 
       <div className="card card-pad-lg">
         <h3 className="h2" style={{ marginBottom: 4 }}>{t('settings_account')}</h3>
-        <div className="muted" style={{ fontSize: 13, marginBottom: 16 }}>{t('settings_account_sub')}</div>
+        <div className="muted" style={{ fontSize: 'var(--fs-meta)', marginBottom: 16 }}>{t('settings_account_sub')}</div>
         <button className="btn danger" onClick={logout}>
           <Icon name="log-out" size={14} /> {t('settings_signout')}
         </button>

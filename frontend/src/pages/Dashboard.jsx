@@ -63,15 +63,15 @@ function CategoryCard({ budget, color, icon, onOpen }) {
         </div>
         <Icon name="chevron-right" size={14} color="var(--text-3)" />
       </div>
-      <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+      <div style={{ fontWeight: 600, fontSize: 'var(--fs-meta)', marginBottom: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
         {t(budget.category) || budget.category}
       </div>
       <div className="between" style={{ marginBottom: 6 }}>
-        <span className="mono tnum" style={{ fontSize: 18, fontWeight: 700, letterSpacing: -0.5 }} dir="ltr">
+        <span className="mono tnum" style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, letterSpacing: -0.5 }} dir="ltr">
           {fmt(budget.spent)}
         </span>
         {hasLimit && (
-          <span className="mono tnum muted" style={{ fontSize: 12 }}>
+          <span className="mono tnum muted" style={{ fontSize: 'var(--fs-xs)' }}>
             / {fmt(budget.effective_limit)}
           </span>
         )}
@@ -79,7 +79,7 @@ function CategoryCard({ budget, color, icon, onOpen }) {
       {hasLimit && <ProgressBar value={budget.spent} max={budget.effective_limit} height={5} label={t(budget.category) || budget.category} />}
       {hasLimit && (
         <div style={{ marginTop: 8 }}>
-          <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.04em', color: barColor }}>
+          <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, letterSpacing: '0.04em', color: barColor }}>
             {over
               ? `${t('dash_over_by')} ${fmt(budget.spent - budget.effective_limit)}`
               : `${fmt(budget.remaining)} ${t('dash_left')}`}
@@ -87,7 +87,7 @@ function CategoryCard({ budget, color, icon, onOpen }) {
         </div>
       )}
       {!hasLimit && (
-        <span className="muted-2" style={{ fontSize: 12 }}>{t('dash_no_budget')}</span>
+        <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>{t('dash_no_budget')}</span>
       )}
     </div>
   );
@@ -99,10 +99,10 @@ function SavingsCard({ goals, failed, onRetry, reachedId, onCelebrated, onContri
   return (
     <div className="card card-pad-lg">
       <div className="between" style={{ marginBottom: 16 }}>
-        <h3 className="h2">{t('dash_savings_goals')}</h3>
+        <h2 className="h2">{t('dash_savings_goals')}</h2>
         <div className="row" style={{ gap: 8 }}>
           {!(failed && goals.length === 0) && <span className="chip idg"><Icon name="piggy-bank" size={11} /> {goals.length === 1 ? t('dash_active_one') : `${goals.length} ${t('dash_active')}`}</span>}
-          <button className="btn ghost" style={{ height: 26, fontSize: 12, padding: '0 10px' }} onClick={onNew}>
+          <button className="btn ghost" style={{ height: 26, fontSize: 'var(--fs-xs)', padding: '0 10px' }} onClick={onNew}>
             <Icon name="plus" size={12} /> {t('common_new')}
           </button>
         </div>
@@ -119,9 +119,9 @@ function SavingsCard({ goals, failed, onRetry, reachedId, onCelebrated, onContri
                     value={g.saved_amount} max={g.target_amount} color={color} size={64} stroke={7} label={`${Math.round(p)}%`} />}
               <div className="stack" style={{ gap: 6, minWidth: 0 }}>
                 <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                  <span className="clamp-2" style={{ fontWeight: 600, fontSize: 14 }} title={g.name}>{g.name}</span>
+                  <span className="clamp-2" style={{ fontWeight: 600, fontSize: 'var(--fs-sm)' }} title={g.name}>{g.name}</span>
                 </div>
-                <span className="mono tnum" style={{ fontWeight: 600, fontSize: 13 }}>
+                <span className="mono tnum" style={{ fontWeight: 600, fontSize: 'var(--fs-meta)' }}>
                   {fmt(g.saved_amount)} {!g.is_ongoing && <span className="muted" style={{ fontWeight: 400 }}>/ {fmt(g.target_amount)}</span>}
                 </span>
                 {!g.is_ongoing && <div className="pb-track" style={{ height: 4 }}>
@@ -132,7 +132,7 @@ function SavingsCard({ goals, failed, onRetry, reachedId, onCelebrated, onContri
                     title={t('common_edit')} aria-label={`${t('common_edit')}: ${g.name}`}>
                     <Icon name="pencil" size={14} />
                   </button>
-                  <button className="btn ghost" style={{ height: 36, padding: '0 10px', fontSize: 13, whiteSpace: 'nowrap' }} onClick={() => onContribute(g)}
+                  <button className="btn ghost" style={{ height: 36, padding: '0 10px', fontSize: 'var(--fs-meta)', whiteSpace: 'nowrap' }} onClick={() => onContribute(g)}
                     aria-label={`${t('dash_add_money')}: ${g.name}`}>
                     <Icon name="plus" size={13} /> {t('dash_add_money')}
                   </button>
@@ -143,7 +143,7 @@ function SavingsCard({ goals, failed, onRetry, reachedId, onCelebrated, onContri
         })}
         {goals.length === 0 && (failed
           ? <LoadError compact title={t('sav_err_load')} onRetry={onRetry} />
-          : <div className="muted" style={{ fontSize: 13 }}>{t('dash_no_goals')}</div>)}
+          : <div className="muted" style={{ fontSize: 'var(--fs-meta)' }}>{t('dash_no_goals')}</div>)}
       </div>
     </div>
   );
@@ -179,8 +179,8 @@ function SubscriptionsMini({ subs, failed, onRetry, onTogglePause }) {
     <div className="card card-pad-lg" style={{ display: 'flex', flexDirection: 'column' }}>
       <div className="between" style={{ marginBottom: 14 }}>
         <div className="stack">
-          <h3 className="h2">{t('nav_subscriptions')}</h3>
-          {!(failed && subs.length === 0) && <span className="muted" style={{ fontSize: 12 }}>{activeSubs.length === 1 ? t('dash_active_mo_one') : `${activeSubs.length} ${t('dash_active_mo')}`}</span>}
+          <h2 className="h2">{t('nav_subscriptions')}</h2>
+          {!(failed && subs.length === 0) && <span className="muted" style={{ fontSize: 'var(--fs-xs)' }}>{activeSubs.length === 1 ? t('dash_active_mo_one') : `${activeSubs.length} ${t('dash_active_mo')}`}</span>}
         </div>
         {!(failed && subs.length === 0) && <span className="chip idg"><Icon name="repeat" size={11} /> {fmt(total, 0)}{t('dash_mo')}</span>}
       </div>
@@ -192,13 +192,13 @@ function SubscriptionsMini({ subs, failed, onRetry, onTogglePause }) {
             </div>
             <div className="stack" style={{ flex: 1, minWidth: 0 }}>
               <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                <span style={{ fontWeight: 500, fontSize: 14, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: s.paused ? 'var(--text-2)' : undefined }} title={s.name}>{s.name}</span>
+                <span style={{ fontWeight: 500, fontSize: 'var(--fs-sm)', minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: s.paused ? 'var(--text-2)' : undefined }} title={s.name}>{s.name}</span>
               </div>
-              <span className="muted-2" style={{ fontSize: 12 }}>
+              <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>
                 {s.paused ? <><Icon name="pause" size={11} /> {t('sub_paused')}</> : <>{t('dash_next_on')} {lang === 'he' ? s.day_of_month : ordinal(s.day_of_month)}</>}
               </span>
             </div>
-            <span className="mono tnum" style={{ fontSize: 13, color: s.paused ? 'var(--text-2)' : undefined }}>{fmt(s.amount, s.amount % 1 ? 2 : 0)}</span>
+            <span className="mono tnum" style={{ fontSize: 'var(--fs-meta)', color: s.paused ? 'var(--text-2)' : undefined }}>{fmt(s.amount, s.amount % 1 ? 2 : 0)}</span>
             <button
               className="btn ghost icon"
               style={{ width: 40, height: 40, color: 'var(--text-1)' }}
@@ -212,7 +212,7 @@ function SubscriptionsMini({ subs, failed, onRetry, onTogglePause }) {
         ))}
         {subs.length === 0 && (failed
           ? <LoadError compact title={t('sub_err_load')} onRetry={onRetry} />
-          : <div className="muted" style={{ fontSize: 13 }}>{t('dash_no_subs')}</div>)}
+          : <div className="muted" style={{ fontSize: 'var(--fs-meta)' }}>{t('dash_no_subs')}</div>)}
       </div>
     </div>
   );
@@ -235,8 +235,8 @@ function BalanceCard({ balances }) {
       <div className="between" style={{ gap: 12, flexWrap: 'wrap' }}>
         <div className="stack">
           <span className="meta-label">{t('bal_title')}</span>
-          <span className="big-num" style={{ fontSize: 34, marginTop: 6 }} dir="ltr">{fmt(balances.current_total, 0)}</span>
-          <span className="muted-2" style={{ fontSize: 12 }}>
+          <span className="big-num" style={{ fontSize: 'var(--fs-xl)', marginTop: 6 }} dir="ltr">{fmt(balances.current_total, 0)}</span>
+          <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>
             {current.map(a => `${a.bank}${a.account ? ` ··${a.account}` : ''}`).join(' · ')}{asOf ? ` · ${t('bal_as_of')} ${asOf}` : ''}
           </span>
         </div>
@@ -249,7 +249,7 @@ function BalanceCard({ balances }) {
             </span>
           )}
           {balances.savings_total > 0 && (
-            <span className="muted" style={{ fontSize: 12 }}>
+            <span className="muted" style={{ fontSize: 'var(--fs-xs)' }}>
               {t('bal_savings')}: <span className="mono" dir="ltr">{fmt(balances.savings_total, 0)}</span>
             </span>
           )}
@@ -275,12 +275,12 @@ function RecurringCard({ recurring, aheadThisCycle }) {
     <section className="card card-pad-lg" style={{ marginBottom: 22 }}>
       <div className="between" style={{ marginBottom: 14, gap: 12, flexWrap: 'wrap' }}>
         <div className="stack">
-          <h3 className="h2">{t('rec_title')}</h3>
-          <span className="muted" style={{ fontSize: 12 }}>{t('rec_sub')}</span>
+          <h2 className="h2">{t('rec_title')}</h2>
+          <span className="muted" style={{ fontSize: 'var(--fs-xs)' }}>{t('rec_sub')}</span>
         </div>
         <div className="stack" style={{ alignItems: 'flex-end' }}>
-          <span className="big-num" style={{ fontSize: 28 }} dir="ltr">{fmt(recurring.total_monthly || 0, 0)}</span>
-          <span className="muted-2" style={{ fontSize: 12 }}>{t('dash_mo')}</span>
+          <span className="big-num" style={{ fontSize: 'var(--fs-xl)' }} dir="ltr">{fmt(recurring.total_monthly || 0, 0)}</span>
+          <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>{t('dash_mo')}</span>
         </div>
       </div>
       {/* A plain list, not cards in a card, and only the kinds this person has: "₪0 · 0 active"
@@ -298,7 +298,7 @@ function RecurringCard({ recurring, aheadThisCycle }) {
         ))}
       </ul>
       {aheadThisCycle > 0 && (
-        <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>
+        <p className="muted" style={{ fontSize: 'var(--fs-xs)', marginTop: 12 }}>
           <Icon name="calendar-clock" size={12} /> {t('rec_ahead').replace('{amount}', fmt(aheadThisCycle, 0))}
         </p>
       )}
@@ -332,13 +332,13 @@ function TransactionsTable({ expenses, failed, onRetry }) {
     <div className="card" style={{ overflow: 'hidden' }}>
       <div className="between" style={{ padding: '18px 22px 12px' }}>
         <div className="stack">
-          <h3 className="h2">{t('dash_recent_tx')}</h3>
-          <span className="muted" style={{ fontSize: 12 }}>{t('dash_this_month')}</span>
+          <h2 className="h2">{t('dash_recent_tx')}</h2>
+          <span className="muted" style={{ fontSize: 'var(--fs-xs)' }}>{t('dash_this_month')}</span>
         </div>
         <select
           className="select"
           aria-label={t('exp_sort')}
-          style={{ height: 32, paddingInlineStart: 10, paddingInlineEnd: 36, fontSize: 12 }}
+          style={{ height: 32, paddingInlineStart: 10, paddingInlineEnd: 36, fontSize: 'var(--fs-xs)' }}
           value={sortBy}
           onChange={e => setSortBy(e.target.value)}
         >
@@ -352,18 +352,18 @@ function TransactionsTable({ expenses, failed, onRetry }) {
       </div>
       {pageItems.map(e => (
         <div key={e.expense_id} className="tx-row">
-          <div className="mono muted desktop-only" style={{ fontSize: 12 }}>{formatDate(e.created_at, lang)}</div>
+          <div className="mono muted desktop-only" style={{ fontSize: 'var(--fs-xs)' }}>{formatDate(e.created_at, lang)}</div>
           <div className="stack" style={{ minWidth: 0 }}>
             <span style={{ fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {t(e.description || e.category_name) || t('exp_uncat')}
             </span>
-            <span className="tx-meta-mobile muted-2" style={{ fontSize: 12, gap: 8 }}>
+            <span className="tx-meta-mobile muted-2" style={{ fontSize: 'var(--fs-xs)', gap: 8 }}>
               {formatDate(e.created_at, lang)} · {t(e.category_name) || t('exp_uncat')}
             </span>
           </div>
           <div className="row desktop-only" style={{ gap: 8 }}>
             <Icon name={catIcon(e.category_name)} size={13} color="var(--text-2)" />
-            <span style={{ fontSize: 13, color: 'var(--text-1)' }}>{t(e.category_name) || t('exp_uncat')}</span>
+            <span style={{ fontSize: 'var(--fs-meta)', color: 'var(--text-1)' }}>{t(e.category_name) || t('exp_uncat')}</span>
           </div>
           <div className="mono tnum" style={{ textAlign: lang === 'he' ? 'left' : 'right', fontWeight: 600 }} dir="ltr">
             −{fmt(e.amount)}
@@ -374,7 +374,7 @@ function TransactionsTable({ expenses, failed, onRetry }) {
             ) : e.source === 'bank_sync' ? (
               <span className="vr src-bank"><Icon name="landmark" size={11} /> {t('tx_bank_sync')}</span>
             ) : e.source === 'apple_pay' ? (
-              <span className="vr" style={{ background: 'var(--hover-bg-2)', color: 'var(--text-1)', fontSize: 12 }}>Apple Pay</span>
+              <span className="vr" style={{ background: 'var(--hover-bg-2)', color: 'var(--text-1)', fontSize: 'var(--fs-xs)' }}>Apple Pay</span>
             ) : e.source === 'bot' ? (
               <span className="vr" style={{ background: 'var(--indigo-soft)', color: 'var(--indigo)' }}>{t('bot')}</span>
             ) : e.source === 'web' ? (
@@ -387,7 +387,7 @@ function TransactionsTable({ expenses, failed, onRetry }) {
       ))}
       {failed && <LoadError compact title={t('exp_err_load')} body="" onRetry={onRetry} />}
       {!failed && expenses.length === 0 && (
-        <div style={{ padding: '24px 22px', color: 'var(--text-3)', fontSize: 13 }}>{t('dash_no_tx_month')}</div>
+        <div style={{ padding: '24px 22px', color: 'var(--text-3)', fontSize: 'var(--fs-meta)' }}>{t('dash_no_tx_month')}</div>
       )}
       {sorted.length > PAGE_SIZE && (
         <div className="tx-foot">
@@ -434,7 +434,7 @@ function FirstSteps({ pnl }) {
   return (
     <section className="card card-pad-lg" style={{ marginBottom: 20 }} aria-labelledby="first-steps">
       <h2 className="h2" id="first-steps">{t('first_title')}</h2>
-      <p className="muted" style={{ margin: '6px 0 0', fontSize: 14, maxWidth: '60ch' }}>
+      <p className="muted" style={{ margin: '6px 0 0', fontSize: 'var(--fs-sm)', maxWidth: '60ch' }}>
         {pnl.total_expenses > 0 && <>{t('first_spent').replace('{amount}', () => fmt(pnl.total_expenses))} </>}
         {t('first_body')}
       </p>
@@ -442,14 +442,14 @@ function FirstSteps({ pnl }) {
         <li>
           <div>
             <strong>{t('first_income')}</strong>
-            <div className="muted" style={{ fontSize: 13 }}>{t('first_income_sub')}</div>
+            <div className="muted" style={{ fontSize: 'var(--fs-meta)' }}>{t('first_income_sub')}</div>
           </div>
           <Link to="/income" className="btn primary"><Icon name="plus" size={14} /> {t('inc_add_btn')}</Link>
         </li>
         <li>
           <div>
             <strong>{t('first_bank')}</strong>
-            <div className="muted" style={{ fontSize: 13 }}>{t('first_bank_sub')}</div>
+            <div className="muted" style={{ fontSize: 'var(--fs-meta)' }}>{t('first_bank_sub')}</div>
           </div>
           <Link to="/settings#bank" className="btn"><Icon name="link" size={14} /> {t('settings_bank_connect')}</Link>
         </li>
@@ -505,7 +505,7 @@ function NetPosition({ pnl, expenses, txFailed }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 40, alignItems: 'center' }} className="np-grid">
 
         <div className="stack" style={{ gap: 16 }}>
-          <div className="row" style={{ gap: '6px 10px', flexWrap: 'wrap', fontSize: 13, fontWeight: 600, color: 'var(--text-2)' }}>
+          <div className="row" style={{ gap: '6px 10px', flexWrap: 'wrap', fontSize: 'var(--fs-meta)', fontWeight: 600, color: 'var(--text-2)' }}>
             <span>{t('dash_net_pos')} · {currMonthName} {currYear}</span>
             {isLive && (
               <span className="chip" style={{ background: 'var(--hover-bg-2)', color: 'var(--text-1)', textTransform: 'none', fontWeight: 600 }}>
@@ -519,15 +519,15 @@ function NetPosition({ pnl, expenses, txFailed }) {
               itself is held left-to-right, so "₪3,797" never reads as "3,797₪-". */}
           <div className="row">
             <bdi dir="ltr" style={{ display: 'inline-flex', alignItems: 'flex-start', gap: 6 }}>
-              <span style={{ fontSize: 24, fontWeight: 600, color: 'var(--text-2)', marginTop: 8 }}>{currentNet < 0 ? '−' : ''}₪</span>
-              <span style={{ fontSize: 46, fontWeight: 700, letterSpacing: -1, lineHeight: 1 }}>
+              <span style={{ fontSize: 'var(--fs-xl)', fontWeight: 600, color: 'var(--text-2)', marginTop: 8 }}>{currentNet < 0 ? '−' : ''}₪</span>
+              <span style={{ fontSize: 'var(--fs-2xl)', fontWeight: 700, letterSpacing: -1, lineHeight: 1 }}>
                 {Math.abs(currentNet).toLocaleString('en-US', { maximumFractionDigits: 0 })}
               </span>
             </bdi>
           </div>
 
           <div style={{ padding: '12px 14px', background: isForecastDeficit ? 'var(--rose-soft)' : 'var(--emerald-soft)', borderRadius: 10, marginTop: 4 }}>
-            <div className="row" style={{ gap: 10, fontSize: 14, color: 'var(--text-1)', alignItems: 'flex-start' }}>
+            <div className="row" style={{ gap: 10, fontSize: 'var(--fs-sm)', color: 'var(--text-1)', alignItems: 'flex-start' }}>
               <Icon name={isForecastDeficit ? 'trending-down' : 'trending-up'} size={16} color={forecastColor} style={{ marginTop: 2, flexShrink: 0 }} />
               <span>
                 {isDeficit
@@ -546,7 +546,7 @@ function NetPosition({ pnl, expenses, txFailed }) {
           {/* The one number that answers "can I buy this?". Absent for past months and
               for anyone on the last day, where a per-day allowance means nothing. */}
           {safePerDay != null && (
-            <div className="row" style={{ gap: 8, fontSize: 13, color: 'var(--text-2)' }}>
+            <div className="row" style={{ gap: 8, fontSize: 'var(--fs-meta)', color: 'var(--text-2)' }}>
               <Icon name="wallet" size={13} color={safePerDay >= 0 ? 'var(--emerald)' : 'var(--rose)'} />
               {safePerDay >= 0 ? (
                 <span>
@@ -565,8 +565,8 @@ function NetPosition({ pnl, expenses, txFailed }) {
           {/* An absolute difference, never a percentage: net is a balance that can sit near
               zero, and a ratio against a near-zero base printed "+1011.4%". */}
           {lastNet != null && prevMonthName && (
-            <div className="row" style={{ gap: 8, marginTop: 4, fontSize: 14 }}>
-              <span className={`chip wrap ${Math.round(diff) === 0 ? '' : up ? 'up' : 'down'}`} style={{ fontWeight: 600, fontSize: 13 }}>
+            <div className="row" style={{ gap: 8, marginTop: 4, fontSize: 'var(--fs-sm)' }}>
+              <span className={`chip wrap ${Math.round(diff) === 0 ? '' : up ? 'up' : 'down'}`} style={{ fontWeight: 600, fontSize: 'var(--fs-meta)' }}>
                 <Icon name={Math.round(diff) === 0 ? 'minus' : up ? 'trending-up' : 'trending-down'} size={13} />
                 {Math.round(diff) === 0
                   ? t('dash_delta_same_mtd').replace('{month}', prevMonthName)
@@ -577,7 +577,7 @@ function NetPosition({ pnl, expenses, txFailed }) {
             </div>
           )}
 
-          <div className="row" style={{ marginTop: 8, fontSize: 13, gap: 16, color: 'var(--text-2)', flexWrap: 'wrap' }}>
+          <div className="row" style={{ marginTop: 8, fontSize: 'var(--fs-meta)', gap: 16, color: 'var(--text-2)', flexWrap: 'wrap' }}>
             <div className="row" style={{ gap: 6 }}><span className="dot" style={{ background: 'var(--emerald)' }} /> {t('dash_in')} <span dir="ltr">{fmt(totalIncomeActual)}</span></div>
             <div className="row" style={{ gap: 6 }}><span className="dot" style={{ background: 'var(--rose)' }} /> {t('dash_out')} <span dir="ltr">{fmt(pnl.total_expenses)}</span></div>
             <div className="row" style={{ gap: 6 }}><span className="dot" style={{ background: 'var(--indigo)' }} /> {t('dash_save')} <span dir="ltr">{fmt(pnl.savings_allocation)}</span></div>
@@ -585,7 +585,7 @@ function NetPosition({ pnl, expenses, txFailed }) {
         </div>
 
         <div className="stack" style={{ gap: 16, height: '100%', justifyContent: 'space-between' }}>
-          <div className="between" style={{ flexWrap: 'wrap', gap: '6px 10px', fontSize: 13, fontWeight: 600, color: 'var(--text-2)' }}>
+          <div className="between" style={{ flexWrap: 'wrap', gap: '6px 10px', fontSize: 'var(--fs-meta)', fontWeight: 600, color: 'var(--text-2)' }}>
             <span>{t('dash_trend')}</span>
             <span className="chip idg" style={{ fontWeight: 600 }}>
               <span dir="ltr">{fmt(pnl.total_expenses)}</span> {t('dash_spent')}
@@ -593,11 +593,11 @@ function NetPosition({ pnl, expenses, txFailed }) {
           </div>
           <div style={{ flex: 1, minHeight: 60, position: 'relative' }}>
             {txFailed
-              ? <span className="muted" style={{ fontSize: 13 }}>{t('dash_trend_err')}</span>
+              ? <span className="muted" style={{ fontSize: 'var(--fs-meta)' }}>{t('dash_trend_err')}</span>
               : <Sparkline data={spendingSparkData.length ? spendingSparkData : [0]} color="var(--rose)" height={70} />}
           </div>
           {/* Under a line that runs left to right in both languages. */}
-          <div className="between muted-2" dir="ltr" style={{ fontSize: 12, fontWeight: 500 }}>
+          <div className="between muted-2" dir="ltr" style={{ fontSize: 'var(--fs-xs)', fontWeight: 500 }}>
             <span>{startStr}</span>
             <span>{endStr}</span>
           </div>
@@ -616,7 +616,7 @@ function IncomeCard({ income }) {
   return (
     <div className="card card-pad-lg">
       <div className="between" style={{ marginBottom: 14 }}>
-        <h3 className="h2">{t('nav_income')}</h3>
+        <h2 className="h2">{t('nav_income')}</h2>
         <span className="chip up"><Icon name="arrow-down-to-line" size={11} /> {fmt(income.total)}</span>
       </div>
       <div className="stack" style={{ gap: 10 }}>
@@ -624,14 +624,14 @@ function IncomeCard({ income }) {
           <div className="row" style={{ gap: 8 }}>
             <span className="dot" style={{ background: 'var(--emerald)' }} />
             <span style={{ fontWeight: 500 }}>{t('dash_fixed')}</span>
-            <span className="muted" style={{ fontSize: 12 }}>· {income.fixed.length === 1 ? t('dash_source_one') : `${income.fixed.length} ${t('dash_sources')}`}</span>
+            <span className="muted" style={{ fontSize: 'var(--fs-xs)' }}>· {income.fixed.length === 1 ? t('dash_source_one') : `${income.fixed.length} ${t('dash_sources')}`}</span>
           </div>
           <span className="mono tnum" style={{ fontWeight: 600 }}>{fmt(income.fixed_total)}</span>
         </div>
         {income.fixed.map((f, i) => (
           <div key={i} className="between" style={{ paddingInlineStart: 16 }}>
-            <span className="muted" style={{ fontSize: 13 }}>{f.source}</span>
-            <span className="mono tnum muted" style={{ fontSize: 13 }}>{fmt(f.amount)}</span>
+            <span className="muted" style={{ fontSize: 'var(--fs-meta)' }}>{f.source}</span>
+            <span className="mono tnum muted" style={{ fontSize: 'var(--fs-meta)' }}>{fmt(f.amount)}</span>
           </div>
         ))}
       </div>
@@ -643,14 +643,14 @@ function IncomeCard({ income }) {
               <div className="row" style={{ gap: 8 }}>
                 <span className="dot" style={{ background: 'var(--indigo)' }} />
                 <span style={{ fontWeight: 500 }}>{t('dash_variable')}</span>
-                <span className="muted" style={{ fontSize: 12 }}>· {income.variable.length === 1 ? t('dash_source_one') : `${income.variable.length} ${t('dash_sources')}`}</span>
+                <span className="muted" style={{ fontSize: 'var(--fs-xs)' }}>· {income.variable.length === 1 ? t('dash_source_one') : `${income.variable.length} ${t('dash_sources')}`}</span>
               </div>
               <span className="mono tnum" style={{ fontWeight: 600 }}>{fmt(income.variable_total)}</span>
             </div>
             {income.variable.map((v, i) => (
               <div key={i} className="between" style={{ paddingInlineStart: 16 }}>
-                <span className="muted" style={{ fontSize: 13 }}>{v.source}</span>
-                <span className="mono tnum muted" style={{ fontSize: 13 }}>{fmt(v.amount)}</span>
+                <span className="muted" style={{ fontSize: 'var(--fs-meta)' }}>{v.source}</span>
+                <span className="mono tnum muted" style={{ fontSize: 'var(--fs-meta)' }}>{fmt(v.amount)}</span>
               </div>
             ))}
           </div>
@@ -931,7 +931,7 @@ export default function Dashboard() {
       {budgetedByRisk.length > 0 && (
         <section style={{ marginBottom: 22 }}>
           <div className="between" style={{ marginBottom: 12 }}>
-            <h3 className="h2">{t('dash_cat_budgets')}</h3>
+            <h2 className="h2">{t('dash_cat_budgets')}</h2>
             <div className="row" style={{ gap: 12 }}>
               <span className="legend">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span className="dot" style={{ background: 'var(--emerald)' }} /> {t('budget_legend_ok')}</div>

@@ -61,7 +61,7 @@ function fmtNum(n) {
 function TypeBadge({ type }) {
   const { t } = useI18n();
   return (
-    <span className={`chip ${type === 'fixed' ? 'up' : 'idg'}`} style={{ fontSize: 12 }}>
+    <span className={`chip ${type === 'fixed' ? 'up' : 'idg'}`} style={{ fontSize: 'var(--fs-xs)' }}>
       {t(type === 'fixed' ? 'dash_fixed' : 'dash_variable') || type}
     </span>
   );
@@ -255,7 +255,7 @@ export default function Income() {
                         <OriginalAmount row={entry} before=" · " />
                       </span>
                     </div>
-                    <span className="mono tnum inc-amount" style={{ fontSize: 14 }}>
+                    <span className="mono tnum inc-amount" style={{ fontSize: 'var(--fs-sm)' }}>
                       <bdi dir="ltr">{entry.currency !== 'ILS' ? `${entry.currency} ` : '₪'}{fmtNum(entry.amount)}</bdi>
                     </span>
                     {/* Badge and the two actions travel together so they can drop to a second
@@ -306,8 +306,8 @@ export default function Income() {
           color: var(--emerald); flex-shrink: 0;
         }
         .inc-text { min-width: 0; }
-        .inc-source { font-weight: 500; font-size: 13.5px; }
-        .inc-meta { font-size: 12px; }
+        .inc-source { font-weight: 500; font-size: var(--fs-sm); }
+        .inc-meta { font-size: var(--fs-xs); }
         /* Both lines ellipsize rather than wrapping: a two-line source name and a
            description clipped mid-word are what made these rows look broken. */
         .inc-source, .inc-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -329,9 +329,9 @@ export default function Income() {
       {/* Add Modal */}
       <Modal open={modalOpen} onClose={closeModal} label={form.income_id ? t('inc_edit') : t('inc_new')}>
         <div>
-          <h3 className="h2" style={{ marginBottom: 20 }}>
+          <h2 className="h2" style={{ marginBottom: 20 }}>
             {form.income_id ? t('inc_edit') : t('inc_new')}
-          </h3>
+          </h2>
           <form onSubmit={handleSave} className="stack" style={{ gap: 14 }}>
             <div className="field">
               <label htmlFor="inc-inc-source">{t('inc_source')}</label>
@@ -398,8 +398,8 @@ export default function Income() {
       {/* Delete confirmation */}
       <Modal open={!!deleteTarget} onClose={() => { setDeleteTarget(null); setError(''); }} label={t('inc_del_title')}>
         <div>
-          <h3 className="h2" style={{ marginBottom: 10 }}>{t('inc_del_title')}</h3>
-          <p style={{ color: 'var(--text-2)', fontSize: 13, marginBottom: 20 }}>
+          <h2 className="h2" style={{ marginBottom: 10 }}>{t('inc_del_title')}</h2>
+          <p style={{ color: 'var(--text-2)', fontSize: 'var(--fs-meta)', marginBottom: 20 }}>
             {t('inc_del_confirm')} <strong style={{ color: 'var(--text-0)' }}>{deleteTarget?.source}</strong> ({deleteTarget && new Date(`${deleteTarget.month}-01T00:00:00`).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'long', year: 'numeric' })})?
           </p>
           {error && <div className="form-error" role="alert" style={{ marginBottom: 15 }}>{error}</div>}

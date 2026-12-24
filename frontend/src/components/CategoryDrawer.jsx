@@ -67,8 +67,8 @@ export default function CategoryDrawer({ budget, color, icon, expenses, txFailed
         <div className="row" style={{ gap: 12 }}>
           <div className="cat-icon" style={{ color }}><Icon name={icon} size={18} /></div>
           <div className="stack">
-            <span style={{ fontWeight: 700, fontSize: 16 }}>{name}</span>
-            {!txFailed && <span className="muted" style={{ fontSize: 12 }}>{catExpenses.length} {t('dash_tx_month')}</span>}
+            <span style={{ fontWeight: 700, fontSize: 'var(--fs-md)' }}>{name}</span>
+            {!txFailed && <span className="muted" style={{ fontSize: 'var(--fs-xs)' }}>{catExpenses.length} {t('dash_tx_month')}</span>}
           </div>
         </div>
         <button type="button" className="btn ghost icon row-icon-btn" onClick={onClose} aria-label={t('common_close')}><Icon name="x" size={16} /></button>
@@ -77,14 +77,14 @@ export default function CategoryDrawer({ budget, color, icon, expenses, txFailed
         <div className="card card-pad" style={{ marginBottom: 16 }}>
           {editing ? (
             <form onSubmit={saveBudget} className="stack" style={{ gap: 12 }} noValidate>
-              <span style={{ fontWeight: 600, fontSize: 14 }}>{t('dash_set_budget')}</span>
+              <span style={{ fontWeight: 600, fontSize: 'var(--fs-sm)' }}>{t('dash_set_budget')}</span>
               <div className="field">
                 <label htmlFor="cat-monthly-limit">{t('dash_monthly_limit')}</label>
                 <input id="cat-monthly-limit" className="input mono" type="number" inputMode="decimal" min="1" autoFocus
                   value={limitVal} onChange={e => setLimitVal(e.target.value)} placeholder="2000"
                   aria-invalid={error ? 'true' : undefined} aria-describedby={error ? 'cat-limit-err' : undefined} />
               </div>
-              <label className="row" style={{ gap: 8, cursor: 'pointer', fontSize: 13 }}>
+              <label className="row" style={{ gap: 8, cursor: 'pointer', fontSize: 'var(--fs-meta)' }}>
                 <input type="checkbox" checked={carryOver} onChange={e => setCarryOver(e.target.checked)} />
                 <span className="muted">{t('dash_roll_balance')}</span>
               </label>
@@ -99,7 +99,7 @@ export default function CategoryDrawer({ budget, color, icon, expenses, txFailed
           ) : (
             <>
               <div className="between" style={{ marginBottom: hasLimit ? 10 : 0 }}>
-                <span className="mono tnum" style={{ fontWeight: 700, fontSize: 22 }} dir="ltr">{fmt(budget.spent)}</span>
+                <span className="mono tnum" style={{ fontWeight: 700, fontSize: 'var(--fs-lg)' }} dir="ltr">{fmt(budget.spent)}</span>
                 <div className="row" style={{ gap: 8 }}>
                   {hasLimit && <span className="mono muted" dir="ltr">/ {fmt(budget.effective_limit)}</span>}
                   {budget.category_id !== null && (
@@ -114,8 +114,8 @@ export default function CategoryDrawer({ budget, color, icon, expenses, txFailed
                 <>
                   <ProgressBar value={budget.spent} max={budget.effective_limit} height={8} label={name} />
                   <div className="between" style={{ marginTop: 10 }}>
-                    <span className="muted" style={{ fontSize: 12 }}>{Math.round(p)}% {t('dash_pct_used')}</span>
-                    <span className="mono" style={{ fontSize: 12, color: budget.spent > budget.effective_limit ? 'var(--rose)' : 'var(--emerald)' }}>
+                    <span className="muted" style={{ fontSize: 'var(--fs-xs)' }}>{Math.round(p)}% {t('dash_pct_used')}</span>
+                    <span className="mono" style={{ fontSize: 'var(--fs-xs)', color: budget.spent > budget.effective_limit ? 'var(--rose)' : 'var(--emerald)' }}>
                       {budget.spent > budget.effective_limit
                         ? `${t('dash_over_by')} ${fmt(budget.spent - budget.effective_limit)}`
                         : `${fmt(budget.remaining)} ${t('dash_left')}`}
@@ -124,7 +124,7 @@ export default function CategoryDrawer({ budget, color, icon, expenses, txFailed
                   {!!budget.carry_over && (
                     <div className="row" style={{ marginTop: 10, gap: 8 }}>
                       <span className="chip amb"><Icon name="arrow-right" size={10} /> {t('dash_carry_over')}</span>
-                      {budget.carried_in > 0 && <span className="muted" style={{ fontSize: 12 }}>+{fmt(budget.carried_in)} {t('dash_rolled_in')}</span>}
+                      {budget.carried_in > 0 && <span className="muted" style={{ fontSize: 'var(--fs-xs)' }}>+{fmt(budget.carried_in)} {t('dash_rolled_in')}</span>}
                     </div>
                   )}
                 </>
@@ -142,12 +142,12 @@ export default function CategoryDrawer({ budget, color, icon, expenses, txFailed
         {txFailed ? (
           <LoadError compact title={t('exp_err_load')} body="" onRetry={onRetry} />
         ) : catExpenses.length === 0 ? (
-          <div className="muted" style={{ fontSize: 13 }}>{t('dash_no_tx_cat')}</div>
+          <div className="muted" style={{ fontSize: 'var(--fs-meta)' }}>{t('dash_no_tx_cat')}</div>
         ) : catExpenses.map(e => (
           <div key={e.expense_id} className="between" style={{ padding: '12px 0', borderBottom: '1px solid var(--row-divider)' }}>
             <div className="stack">
-              <span style={{ fontSize: 13.5, fontWeight: 500 }}>{t(e.description || e.category_name) || t('exp_uncat')}</span>
-              <span className="muted-2" style={{ fontSize: 12 }}>{formatDate(e.created_at, lang)}</span>
+              <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 500 }}>{t(e.description || e.category_name) || t('exp_uncat')}</span>
+              <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>{formatDate(e.created_at, lang)}</span>
             </div>
             <span className="mono tnum" style={{ fontWeight: 600 }} dir="ltr">−{fmt(e.amount)}</span>
           </div>

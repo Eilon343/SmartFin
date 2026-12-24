@@ -297,7 +297,7 @@ export default function Subscriptions() {
           <section className="card sub-card" aria-labelledby="sub-upcoming">
             <div className="sub-card-head">
               <h2 className="h2" id="sub-upcoming">{t('sub_upcoming')}</h2>
-              {upcoming.length > 0 && <span className="muted mono tnum" style={{ fontSize: 13 }}>{fmt(upcomingTotal)}</span>}
+              {upcoming.length > 0 && <span className="muted mono tnum" style={{ fontSize: 'var(--fs-meta)' }}>{fmt(upcomingTotal)}</span>}
             </div>
             {upcoming.length === 0 ? (
               <p className="muted sub-card-empty">{t('sub_upcoming_none')}</p>
@@ -333,13 +333,13 @@ export default function Subscriptions() {
       <div className="card" style={{ overflow: 'hidden' }}>
         <div className="between" style={{ padding: '18px 22px', gap: 12, flexWrap: 'wrap' }}>
           <div className="stack" style={{ gap: 2 }}>
-            <h3 className="h2">{t('inst_title')}</h3>
-            <span className="muted-2" style={{ fontSize: 12 }}>{t('inst_sub')}</span>
+            <h2 className="h2">{t('inst_title')}</h2>
+            <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>{t('inst_sub')}</span>
           </div>
           {installments.summary && (
             <div className="stack" style={{ alignItems: 'flex-end', gap: 2 }}>
               <span className="meta-label">{t('inst_monthly')}</span>
-              <span className="mono tnum" style={{ fontSize: 18, fontWeight: 600 }}>
+              <span className="mono tnum" style={{ fontSize: 'var(--fs-lg)', fontWeight: 600 }}>
                 {fmt(installments.summary.monthly_commitment || 0)}
               </span>
             </div>
@@ -348,7 +348,7 @@ export default function Subscriptions() {
         {failed.inst && !installments.summary ? (
           <LoadError compact title={t('inst_err_load')} onRetry={reload} />
         ) : (installments.plans || []).filter(p => p.active).length === 0 ? (
-          <div style={{ padding: '0 22px 22px', color: 'var(--text-3)', fontSize: 13 }}>
+          <div style={{ padding: '0 22px 22px', color: 'var(--text-3)', fontSize: 'var(--fs-meta)' }}>
             {t('inst_none')}
           </div>
         ) : (
@@ -362,16 +362,16 @@ export default function Subscriptions() {
                   <Icon name="credit-card" size={16} />
                 </div>
                 <div className="stack" style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ fontWeight: 500, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.merchant}</span>
-                  <span className="muted-2" style={{ fontSize: 12 }}>
+                  <span style={{ fontWeight: 500, fontSize: 'var(--fs-sm)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.merchant}</span>
+                  <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>
                     {t('inst_progress').replace('{made}', p.payments_made).replace('{total}', p.total_payments)}
                     {' · '}{t('inst_remaining').replace('{n}', p.remaining_payments)}
                     {p.end_date ? ` · ${t('inst_ends')} ${p.end_date}` : ''}
                   </span>
                 </div>
                 <div className="stack" style={{ alignItems: 'flex-end' }}>
-                  <span className="mono tnum" style={{ fontSize: 13 }}>{fmt(p.monthly_amount, p.monthly_amount % 1 ? 2 : 0)}</span>
-                  <span className="muted-2 mono" style={{ fontSize: 12 }}>{fmt(p.remaining_amount)} {t('inst_left')}</span>
+                  <span className="mono tnum" style={{ fontSize: 'var(--fs-meta)' }}>{fmt(p.monthly_amount, p.monthly_amount % 1 ? 2 : 0)}</span>
+                  <span className="muted-2 mono" style={{ fontSize: 'var(--fs-xs)' }}>{fmt(p.remaining_amount)} {t('inst_left')}</span>
                 </div>
               </div>
             ))}
@@ -382,9 +382,9 @@ export default function Subscriptions() {
       {/* Add / Edit Modal */}
       <Modal open={modalOpen} onClose={closeModal} label={editing ? t('sub_edit') : t('sub_new')}>
         <div>
-          <h3 className="h2" style={{ marginBottom: 20 }}>
+          <h2 className="h2" style={{ marginBottom: 20 }}>
             {editing ? t('sub_edit') : t('sub_new')}
-          </h3>
+          </h2>
           <form onSubmit={handleSave} className="stack" style={{ gap: 14 }}>
             <div className="field">
               <label htmlFor="sub-sub-name">{t('sub_name')}</label>
@@ -448,8 +448,8 @@ export default function Subscriptions() {
       {/* Delete confirmation */}
       <Modal open={!!deleteTarget} onClose={() => { setDeleteTarget(null); setDeleteError(''); }} label={t('sub_del_title')}>
         <div>
-          <h3 className="h2" style={{ marginBottom: 10 }}>{t('sub_del_title')}</h3>
-          <p style={{ color: 'var(--text-2)', fontSize: 13, marginBottom: 20 }}>
+          <h2 className="h2" style={{ marginBottom: 10 }}>{t('sub_del_title')}</h2>
+          <p style={{ color: 'var(--text-2)', fontSize: 'var(--fs-meta)', marginBottom: 20 }}>
             {t('inc_del_confirm')} <strong style={{ color: 'var(--text-0)' }}>{deleteTarget?.name}</strong>?
             <br/>{t('sub_auto_stop')}
           </p>

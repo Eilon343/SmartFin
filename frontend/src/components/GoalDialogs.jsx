@@ -17,7 +17,7 @@ function DialogHead({ title, onClose }) {
   const { t } = useI18n();
   return (
     <div className="between" style={{ gap: 10 }}>
-      <h2 className="h2" style={{ fontSize: 17, minWidth: 0, overflowWrap: 'anywhere' }}>{title}</h2>
+      <h2 className="h2" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{title}</h2>
       <button type="button" className="btn ghost icon row-icon-btn" onClick={onClose} aria-label={t('common_close')}>
         <Icon name="x" size={16} />
       </button>
@@ -63,9 +63,9 @@ export function ContributeModal({ open, goal, onClose, onSubmit }) {
         {ongoing ? (
           <div className="stack" style={{ gap: 3 }}>
             <span className="meta-label">{t('sav_accumulated')}</span>
-            <span className="mono tnum" style={{ fontWeight: 700, fontSize: 22 }}>{fmt(goal.saved_amount)}</span>
+            <span className="mono tnum" style={{ fontWeight: 700, fontSize: 'var(--fs-lg)' }}>{fmt(goal.saved_amount)}</span>
             {goal.monthly_allocation > 0 && (
-              <span className="muted" style={{ fontSize: 13 }}>{t('sav_amount_month').replace('{amount}', fmt(goal.monthly_allocation))}</span>
+              <span className="muted" style={{ fontSize: 'var(--fs-meta)' }}>{t('sav_amount_month').replace('{amount}', fmt(goal.monthly_allocation))}</span>
             )}
           </div>
         ) : (
@@ -73,7 +73,7 @@ export function ContributeModal({ open, goal, onClose, onSubmit }) {
             <div style={{ display: 'flex', justifyContent: 'center' }}>
               <Ring value={goal.saved_amount} max={goal.target_amount} color="var(--emerald)" size={120} stroke={10} />
             </div>
-            <div className="muted" style={{ textAlign: 'center', fontSize: 13 }}>
+            <div className="muted" style={{ textAlign: 'center', fontSize: 'var(--fs-meta)' }}>
               <bdi dir="ltr">{fmt(goal.saved_amount)} / {fmt(goal.target_amount)}</bdi> ({Math.round(pct(goal.saved_amount, goal.target_amount))}%)
             </div>
           </>
@@ -87,7 +87,7 @@ export function ContributeModal({ open, goal, onClose, onSubmit }) {
         </div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           {[100, 250, 500, 1000].map(v => (
-            <button type="button" key={v} className="btn" style={{ fontSize: 13 }} onClick={() => setAmt(String(v))}>
+            <button type="button" key={v} className="btn" style={{ fontSize: 'var(--fs-meta)' }} onClick={() => setAmt(String(v))}>
               <bdi dir="ltr">₪{v.toLocaleString('en-US')}</bdi>
             </button>
           ))}
