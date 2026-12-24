@@ -17,6 +17,7 @@ import { IntroContext, useIntro } from '../lib/intro';
 import { useI18n } from '../context/I18nContext';
 import { useSettings } from '../context/SettingsContext';
 import { currentCycle, getRecentCycles, dayIndexIn, resolveCycle } from '../lib/cycle';
+import { usePeriodParam } from '../lib/usePeriodParam';
 import { money as fmt } from '../lib/money';
 import { catIcon, catColor, TONE_COLOR } from '../lib/categories';
 import PeriodPicker from '../components/ui/PeriodPicker';
@@ -667,13 +668,9 @@ export default function Dashboard() {
   const { settings } = useSettings();
   const recentMonths = useMemo(() => getRecentCycles(3, settings, lang), [settings, lang]);
 
-  // The anchor day decides which cycle "now" falls in, so the live period is not known
-  // until settings arrive. `picked` stays null until the user chooses one themselves,
-  // which makes the default a derived value rather than state that has to be re-synced —
-  // no effect, and no window in which the page shows a period the settings contradict.
-  const [picked, setPicked] = useState(null);
-  const month = picked ?? currentCycle(settings);
-  const setMonth = setPicked;
+  // Derived, not synced: no period in the URL means "whatever cycle we are in now", so the
+  // page corrects itself when the anchor day arrives.
+  const [month, setMonth] = usePeriodParam(recentMonths, currentCycle(settings));
   const [pnl, setPnl] = useState(null);
   const [budgets, setBudgets] = useState([]);
   const [expenses, setExpenses] = useState([]);
@@ -812,7 +809,12 @@ export default function Dashboard() {
   const isCurrentMonth = currentCycle(settings) === month;
   const selCycle = resolveCycle(month, settings);
   // The P&L response's own count, so the header and the safe-to-spend line can never disagree.
+  // A cycle that starts mid-month does not end with the month.
+  const wholeMonth = selCycle.anchor === 1;
   const daysLeft = isCurrentMonth ? (pnl?.days_left ?? selCycle.days - dayIndexIn(selCycle, today)) : null;
+  const daysLeftText = daysLeft === 1
+    ? t(wholeMonth ? 'dash_day_left' : 'dash_day_left_period')
+    : `${daysLeft} ${t(wholeMonth ? 'dash_days_left' : 'dash_days_left_period')}`;
 
   // Checked before the skeletons: a failed load that still had no data to fall back on
   // would otherwise show placeholder shimmer forever, which reads as "loading" rather
@@ -911,7 +913,7 @@ export default function Dashboard() {
       <PageHeader
         title={t('nav_dashboard')}
         sub={isCurrentMonth
-          ? `${today.toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { weekday: 'long', month: 'long', day: 'numeric' })} · ${daysLeft} ${t('dash_days_left')}`
+          ? `${today.toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { weekday: 'long', month: 'long', day: 'numeric' })} · ${daysLeftText}`
           : new Date(selY, selM - 1, 1).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'long', year: 'numeric' })}
       />
 

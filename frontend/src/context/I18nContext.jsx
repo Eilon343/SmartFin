@@ -3,6 +3,14 @@ import { createContext, useContext, useState, useEffect } from 'react';
 const translations = {
   en: {
     // Failed loads, first steps and form errors
+    settings_cycle_err_load: "Couldn't load your cycle settings.",
+    cycle_err_banner: "Couldn't load your cycle settings, so periods may start on the wrong day.",
+    settings_tg_err_load: "Couldn't check whether Telegram is connected.",
+    settings_pw_err_load: "Couldn't load your password settings.",
+    loan_count_one: "1 loan",
+    dash_day_left: "1 day left in the month",
+    dash_days_left_period: "days left in this period",
+    dash_day_left_period: "1 day left in this period",
     load_err_body: "Check your connection and try again.",
     load_err_stale: "Couldn't refresh, so these figures may be out of date.",
     page_err: "This page didn't open.",
@@ -801,6 +809,14 @@ const translations = {
   },
   he: {
     // Failed loads, first steps and form errors
+    settings_cycle_err_load: "לא הצלחנו לטעון את הגדרות המחזור.",
+    cycle_err_banner: "לא הצלחנו לטעון את הגדרות המחזור, ולכן ייתכן שהתקופות מתחילות ביום הלא נכון.",
+    settings_tg_err_load: "לא הצלחנו לבדוק אם Telegram מחובר.",
+    settings_pw_err_load: "לא הצלחנו לטעון את הגדרות הסיסמה.",
+    loan_count_one: "הלוואה אחת",
+    dash_day_left: "נותר יום אחד בחודש",
+    dash_days_left_period: "ימים נותרו בתקופה",
+    dash_day_left_period: "נותר יום אחד בתקופה",
     load_err_body: "בדוק את החיבור ונסה שוב.",
     load_err_stale: "הרענון נכשל, ולכן ייתכן שהנתונים לא מעודכנים.",
     page_err: "הדף הזה לא נפתח.",

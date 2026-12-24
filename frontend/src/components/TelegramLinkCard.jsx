@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../context/I18nContext';
 import Icon from './ui/Icon';
+import LoadError from './ui/LoadError';
+import Sk from './ui/Skeleton';
 import Toast from './ui/Toast';
 import { errorToast } from './ui/toastTone';
 import api from '../api/client';
@@ -19,6 +21,7 @@ export default function TelegramLinkCard() {
   const { t } = useI18n();
   const confirm = useConfirm();
   const [linked, setLinked] = useState(null);   // null = not loaded yet
+  const [loadFailed, setLoadFailed] = useState(false);
   const [code, setCode] = useState(null);       // { code, expires_at }
   const [remaining, setRemaining] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -32,9 +35,12 @@ export default function TelegramLinkCard() {
     return res.data;
   }, []);
 
-  useEffect(() => {
-    load().then(d => setLinked(d.telegram_linked)).catch(() => {});
+  const check = useCallback(() => {
+    load()
+      .then(d => { setLinked(d.telegram_linked); setLoadFailed(false); })
+      .catch(() => setLoadFailed(true));
   }, [load]);
+  useEffect(() => { check(); }, [check]);
 
   // Poll only while a code is live: the bot redeems it out-of-band, so there is nothing to
   // notice at any other time. Stopping when the code expires keeps an idle Settings tab
@@ -116,7 +122,11 @@ export default function TelegramLinkCard() {
       <h3 className="h2" style={{ marginBottom: 4 }}>{t('settings_tg')}</h3>
       <div className="muted" style={{ fontSize: 13, marginBottom: 16 }}>{t('settings_tg_sub')}</div>
 
-      <div className="between" style={{ paddingTop: 14, borderTop: '1px solid var(--line)' }}>
+      {linked === null ? (
+        loadFailed
+          ? <LoadError compact title={t('settings_tg_err_load')} onRetry={check} />
+          : <Sk height={50} />
+      ) : <div className="between" style={{ paddingTop: 14, borderTop: '1px solid var(--line)' }}>
         <div className="row">
           <span
             style={{
@@ -138,7 +148,7 @@ export default function TelegramLinkCard() {
             <Icon name="link" size={14} /> {t('settings_tg_generate')}
           </button>
         )}
-      </div>
+      </div>}
 
       {!linked && code && (
         <div style={{ marginTop: 16 }}>

@@ -2,6 +2,7 @@ import { Suspense, useState, useEffect, useCallback } from 'react';
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
+import { useSettings } from '../context/SettingsContext';
 import Icon from './ui/Icon';
 import Sk from './ui/Skeleton';
 import LoadError from './ui/LoadError';
@@ -57,6 +58,8 @@ function useActiveNav() {
   return match?.id || 'dashboard';
 }
 
+const CYCLE_PAGES = ['dashboard', 'insights', 'expenses', 'income', 'categories'];
+
 function NavItem({ item, active, onClick }) {
   const { t } = useI18n();
   return (
@@ -98,6 +101,7 @@ export default function Layout() {
   const { user } = useAuth();
   const activeNav = useActiveNav();
   const { t } = useI18n();
+  const { failed: cycleFailed, reloadSettings } = useSettings();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   // Read straight from storage in the initial state rather than an effect, so the tour
@@ -261,6 +265,10 @@ export default function Layout() {
               </button>
             </section>
           </Collapse>
+          {/* These pages cut time into cycles, so a guessed start day can show the wrong one. */}
+          {cycleFailed && CYCLE_PAGES.includes(activeNav) && (
+            <LoadError stale title={t('cycle_err_banner')} onRetry={reloadSettings} />
+          )}
           {/* Keyed by page, so one that failed does not take the next one down with it. */}
           <ErrorBoundary key={activeNav} fallback={
             <div className="card"><LoadError title={t('page_err')} onRetry={() => window.location.reload()} /></div>

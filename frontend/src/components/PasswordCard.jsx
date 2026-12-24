@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useI18n } from '../context/I18nContext';
 import Icon from './ui/Icon';
+import LoadError from './ui/LoadError';
 import Toast from './ui/Toast';
 import api from '../api/client';
 import { MIN_PASSWORD } from '../lib/authValidation';
@@ -22,6 +23,7 @@ import { MIN_PASSWORD } from '../lib/authValidation';
 export default function PasswordCard() {
   const { t } = useI18n();
   const [hasPassword, setHasPassword] = useState(null); // null = not loaded yet
+  const [loadFailed, setLoadFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -29,9 +31,12 @@ export default function PasswordCard() {
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
 
-  useEffect(() => {
-    api.get('/me').then(res => setHasPassword(!!res.data.has_password)).catch(() => {});
+  const load = useCallback(() => {
+    api.get('/me')
+      .then(res => { setHasPassword(!!res.data.has_password); setLoadFailed(false); })
+      .catch(() => setLoadFailed(true));
   }, []);
+  useEffect(() => { load(); }, [load]);
 
   function reset() {
     setOpen(false);
@@ -69,7 +74,14 @@ export default function PasswordCard() {
     }
   }
 
-  if (hasPassword === null) return null;
+  if (hasPassword === null) {
+    return loadFailed ? (
+      <div className="card card-pad-lg" style={{ marginBottom: 20 }}>
+        <h3 className="h2" style={{ marginBottom: 4 }}>{t('settings_pw_title')}</h3>
+        <LoadError compact title={t('settings_pw_err_load')} onRetry={load} />
+      </div>
+    ) : null;
+  }
 
   return (
     <div className="card card-pad-lg" style={{ marginBottom: 20 }}>

@@ -6,6 +6,7 @@ import Sk from '../components/ui/Skeleton';
 import { useI18n } from '../context/I18nContext';
 import { useSettings } from '../context/SettingsContext';
 import { currentCycle, getRecentCycles } from '../lib/cycle';
+import { usePeriodParam } from '../lib/usePeriodParam';
 import { money as fmt, moneySigned as fmtSign } from '../lib/money';
 import { catIcon, catColor } from '../lib/categories';
 import PeriodPicker from '../components/ui/PeriodPicker';
@@ -492,10 +493,7 @@ export default function Insights() {
   const { lang, t } = useI18n();
   const { settings } = useSettings();
   const months = useMemo(() => getRecentCycles(4, settings, lang), [settings, lang]);
-  // Derived, not synced — see Dashboard. null means "whatever cycle we are in now".
-  const [picked, setPicked] = useState(null);
-  const month = picked ?? currentCycle(settings);
-  const setMonth = setPicked;
+  const [month, setMonth] = usePeriodParam(months, currentCycle(settings));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);

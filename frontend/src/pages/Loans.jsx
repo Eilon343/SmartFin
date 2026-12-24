@@ -21,10 +21,17 @@ const EMPTY_FORM = {
   monthly_payment: '', remaining_payments: '', payment_day: '', notes: '', match_key: '',
 };
 
+// 'YYYY-MM-DD' as a local date: new Date(iso) reads it as UTC and can land a day early.
+const fmtDate = (iso, lang) => {
+  const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US',
+    { day: 'numeric', month: 'short', year: 'numeric' });
+};
+
 const toNum = (v) => (v === '' || v == null ? null : Number(v));
 
 export default function Loans() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [data, setData] = useState({ loans: [], summary: null, detected_repayments: [], repayment_payees: [] });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -153,7 +160,7 @@ export default function Loans() {
         <div className="card card-pad-lg">
           <span className="meta-label">{t('loan_total_outstanding')}</span>
           <div className="big-num" style={{ fontSize: 32, marginTop: 8 }}>{fmt(summary?.total_outstanding ?? 0)}</div>
-          <span className="muted" style={{ fontSize: 12 }}>{loans.length} {t('loan_count')}</span>
+          <span className="muted" style={{ fontSize: 12 }}>{loans.length === 1 ? t('loan_count_one') : `${loans.length} ${t('loan_count')}`}</span>
         </div>
         <div className="card card-pad-lg">
           <span className="meta-label">{t('loan_total_monthly')}</span>
@@ -164,7 +171,7 @@ export default function Loans() {
           {summary?.next_payment ? (
             <>
               <div className="big-num" style={{ fontSize: 32, marginTop: 8 }}>{fmt(summary.next_payment.amount)}</div>
-              <span className="muted" style={{ fontSize: 12 }}>{summary.next_payment.date} · {summary.next_payment.lender}</span>
+              <span className="muted" style={{ fontSize: 12 }}>{fmtDate(summary.next_payment.date, lang)} · {summary.next_payment.lender}</span>
             </>
           ) : <div className="muted" style={{ marginTop: 12, fontSize: 13 }}>—</div>}
         </div>
@@ -223,7 +230,7 @@ export default function Loans() {
                   <span className="muted-2" style={{ fontSize: 12 }}>
                     {l.finished ? `${t('loan_finished')} · ` : ''}{t(`loan_type_${l.loan_type}`)}
                     {l.monthly_payment ? ` · ${fmt(l.monthly_payment)}/${t('loan_per_month')}` : ''}
-                    {l.next_payment_date ? ` · ${t('loan_next')} ${l.next_payment_date}` : ''}
+                    {l.next_payment_date ? ` · ${t('loan_next')} ${fmtDate(l.next_payment_date, lang)}` : ''}
                   </span>
                 </div>
                 <div className="stack" style={{ alignItems: 'flex-end' }}>
@@ -252,12 +259,12 @@ export default function Loans() {
                 ['loan_monthly', fmt(detail.monthly_payment, 2)],
                 ['loan_rate', detail.interest_rate == null ? '—' : `${detail.interest_rate}%`],
                 ['loan_remaining', detail.remaining_payments ?? '—'],
-                ['loan_next', detail.next_payment_date || '—'],
-                ['loan_balance_as_of', detail.balance_updated_at || '—'],
+                ['loan_next', detail.next_payment_date ? fmtDate(detail.next_payment_date, lang) : '—'],
+                ['loan_balance_as_of', detail.balance_updated_at ? fmtDate(detail.balance_updated_at, lang) : '—'],
               ].map(([k, v]) => (
                 <div key={k} style={{ display: 'contents' }}>
                   <dt className="muted">{t(k)}</dt>
-                  <dd className="mono tnum" style={{ margin: 0 }} dir="ltr">{v}</dd>
+                  <dd className="mono tnum" style={{ margin: 0 }} dir="ltr"><bdi>{v}</bdi></dd>
                 </div>
               ))}
             </dl>

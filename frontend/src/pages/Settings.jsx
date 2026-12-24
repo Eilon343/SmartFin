@@ -7,6 +7,7 @@ import { useSettings } from '../context/SettingsContext';
 import { currentCycle, resolveCycle } from '../lib/cycle';
 import Icon from '../components/ui/Icon';
 import LoadError from '../components/ui/LoadError';
+import Sk from '../components/ui/Skeleton';
 import PageHeader from '../components/ui/PageHeader';
 import Modal from '../components/ui/Modal';
 import Toast from '../components/ui/Toast';
@@ -32,7 +33,7 @@ import { useConfirm } from '../context/ConfirmContext';
  */
 function CycleSettingsCard() {
   const { t, lang } = useI18n();
-  const { settings, saveSettings } = useSettings();
+  const { settings, ready, failed, saveSettings, reloadSettings } = useSettings();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -97,6 +98,10 @@ function CycleSettingsCard() {
         <span className="muted" style={{ fontSize: 12 }}>{t('settings_cycle_sub')}</span>
       </div>
 
+      {/* Without the saved days there is nothing true to show or to save over. */}
+      {failed ? (
+        <LoadError compact title={t('settings_cycle_err_load')} onRetry={reloadSettings} />
+      ) : !ready ? <Sk height={92} /> : <>
       <div className="row" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
         {field(t('settings_cycle_anchor'), anchor, setAnchor)}
         {field(t('settings_cycle_salary'), salary, setSalary)}
@@ -112,6 +117,7 @@ function CycleSettingsCard() {
               .replace('{end}', fmtDay(preview.lastDay))
           : t('settings_cycle_range_hint')}
       </div>
+      </>}
       {saved && <div role="status" style={{ color: 'var(--emerald)', fontSize: 13, marginTop: 8 }}>{t('settings_cycle_saved')}</div>}
       {error && <div className="form-error" role="alert" style={{ marginTop: 8 }}>{error}</div>}
     </div>

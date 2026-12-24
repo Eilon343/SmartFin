@@ -20,7 +20,8 @@ import { DEFAULT_SETTINGS } from '../lib/cycle';
  * than copying it into state, so they correct themselves when it arrives; `ready` is for
  * anything that needs to know it is looking at the real anchor and not the fallback.
  *
- * A failed load falls back to anchor 1, which is exactly the pre-cycle calendar month.
+ * A failed load falls back to anchor 1, the plain calendar month, and sets `failed`. The
+ * fallback is a guess: nothing may present it as the user's own setting or save it back.
  */
 const SettingsContext = createContext();
 
@@ -28,18 +29,22 @@ export function SettingsProvider({ children }) {
   const { token } = useAuth();
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) {
       setSettings(DEFAULT_SETTINGS);
+      setFailed(false);
       setReady(true);
       return;
     }
     try {
       const res = await api.get('/settings');
       setSettings(res.data);
+      setFailed(false);
     } catch {
       setSettings(DEFAULT_SETTINGS);
+      setFailed(true);
     } finally {
       setReady(true);
     }
@@ -56,7 +61,7 @@ export function SettingsProvider({ children }) {
   }, []);
 
   return (
-    <SettingsContext.Provider value={{ settings, ready, saveSettings, reloadSettings: load }}>
+    <SettingsContext.Provider value={{ settings, ready, failed, saveSettings, reloadSettings: load }}>
       {children}
     </SettingsContext.Provider>
   );
