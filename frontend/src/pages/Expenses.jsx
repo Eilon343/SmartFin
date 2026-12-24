@@ -10,6 +10,7 @@ import PageHeader from '../components/ui/PageHeader';
 import Sk from '../components/ui/Skeleton';
 import Toast from '../components/ui/Toast';
 import EmptyState from '../components/ui/EmptyState';
+import PeriodOptions from '../components/ui/PeriodOptions';
 import { errorToast } from '../components/ui/toastTone';
 import { money } from '../lib/money';
 import { catIcon, catColor } from '../lib/categories';
@@ -286,7 +287,7 @@ export default function Expenses() {
         <div className="period-select-wrap">
           <select className="input period-select" aria-label={t('ins_select_month')}
             value={month} onChange={e => setPicked(e.target.value)}>
-            {getCycleOptions(settings, lang).map(o => <option key={o.iso} value={o.iso}>{o.label}</option>)}
+            <PeriodOptions options={getCycleOptions(settings, lang)} current={currentCycle(settings)} />
           </select>
           <Icon name="calendar" size={14} color="var(--text-2)" className="period-select-icon" />
         </div>

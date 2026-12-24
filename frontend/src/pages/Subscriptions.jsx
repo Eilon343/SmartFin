@@ -6,11 +6,12 @@ import PageHeader from '../components/ui/PageHeader';
 import Modal from '../components/ui/Modal';
 import Sk from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
+import LoadError from '../components/ui/LoadError';
 import { money as fmt } from '../lib/money';
 
 
 const SUB_ICONS_MAP = {
-  spotify: 'music-2', apple: 'apple', netflix: 'clapperboard', youtube: 'youtube',
+  spotify: 'music-2', apple: 'apple', netflix: 'clapperboard', youtube: 'clapperboard',
   icloud: 'cloud', google: 'cloud', dropbox: 'cloud', notion: 'notebook-pen',
   gym: 'dumbbell', fitness: 'dumbbell', domain: 'globe', hosting: 'server',
   phone: 'smartphone', mobile: 'smartphone', amazon: 'shopping-bag',
@@ -42,17 +43,26 @@ export default function Subscriptions() {
   const [error, setError] = useState('');
   const [installments, setInstallments] = useState({ plans: [], summary: null });
 
+  const [failed, setFailed] = useState({ subs: false, inst: false });
+  const [actionError, setActionError] = useState('');
+
   const reload = useCallback(() => {
     setLoading(true);
-    api.get('/subscriptions').then(r => setSubs(r.data)).finally(() => setLoading(false));
+    api.get('/subscriptions')
+      .then(r => { setSubs(r.data); setFailed(f => ({ ...f, subs: false })); })
+      .catch(() => setFailed(f => ({ ...f, subs: true })))
+      .finally(() => setLoading(false));
     // Card installment plans live beside subscriptions: both are money already committed
     // for the months ahead. A failure here must not blank the subscriptions list.
-    api.get('/installments').then(r => setInstallments(r.data)).catch(() => {});
+    api.get('/installments')
+      .then(r => { setInstallments(r.data); setFailed(f => ({ ...f, inst: false })); })
+      .catch(() => setFailed(f => ({ ...f, inst: true })));
   }, []);
 
   useEffect(() => {
     reload();
-    api.get('/categories').then(r => setCats(r.data));
+    // Only fills the category picker in the form; the list does not depend on it.
+    api.get('/categories').then(r => setCats(r.data)).catch(() => {});
   }, [reload]);
 
   function openAdd() {
@@ -114,9 +124,10 @@ export default function Subscriptions() {
   async function handleTogglePause(s) {
     try {
       await api.put(`/subscriptions/${s.subscription_id}/pause`, { paused: !s.paused });
+      setActionError('');
       reload();
-    } catch (err) {
-      setError(t('sub_err_pause'));
+    } catch {
+      setActionError(t('sub_err_pause'));
     }
   }
 
@@ -125,9 +136,10 @@ export default function Subscriptions() {
   async function handleConfirm(s) {
     try {
       await api.put(`/subscriptions/${s.subscription_id}/confirm`);
+      setActionError('');
       reload();
     } catch {
-      setError(t('sub_err_confirm'));
+      setActionError(t('sub_err_confirm'));
     }
   }
 
@@ -260,7 +272,12 @@ export default function Subscriptions() {
         </p>
       )}
 
-      {subs.length === 0 ? (
+      {actionError && <div className="form-error" role="alert" style={{ marginBottom: 16 }}>{actionError}</div>}
+      {failed.subs && subs.length > 0 && <LoadError stale title={t('load_err_stale')} onRetry={reload} />}
+
+      {subs.length === 0 && failed.subs ? (
+        <div className="card" style={{ marginBottom: 20 }}><LoadError title={t('sub_err_load')} onRetry={reload} /></div>
+      ) : subs.length === 0 ? (
         <EmptyState icon="repeat" title={t('sub_none_title')} body={t('sub_no_subs')}
           action={<button className="btn primary" onClick={openAdd}><Icon name="plus" size={14} /> {t('sub_add_btn')}</button>} />
       ) : (
@@ -316,7 +333,9 @@ export default function Subscriptions() {
             </div>
           )}
         </div>
-        {(installments.plans || []).filter(p => p.active).length === 0 ? (
+        {failed.inst && !installments.summary ? (
+          <LoadError compact title={t('inst_err_load')} onRetry={reload} />
+        ) : (installments.plans || []).filter(p => p.active).length === 0 ? (
           <div style={{ padding: '0 22px 22px', color: 'var(--text-3)', fontSize: 13 }}>
             {t('inst_none')}
           </div>
@@ -349,7 +368,7 @@ export default function Subscriptions() {
       </div>
 
       {/* Add / Edit Modal */}
-      <Modal open={modalOpen} onClose={closeModal}>
+      <Modal open={modalOpen} onClose={closeModal} label={editing ? t('sub_edit') : t('sub_new')}>
         <div>
           <h3 className="h2" style={{ marginBottom: 20 }}>
             {editing ? t('sub_edit') : t('sub_new')}
@@ -426,7 +445,7 @@ export default function Subscriptions() {
       </Modal>
 
       {/* Delete confirmation */}
-      <Modal open={!!deleteTarget} onClose={() => { setDeleteTarget(null); setDeleteError(''); }}>
+      <Modal open={!!deleteTarget} onClose={() => { setDeleteTarget(null); setDeleteError(''); }} label={t('sub_del_title')}>
         <div>
           <h3 className="h2" style={{ marginBottom: 10 }}>{t('sub_del_title')}</h3>
           <p style={{ color: 'var(--text-2)', fontSize: 13, marginBottom: 20 }}>

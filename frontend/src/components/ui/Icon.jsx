@@ -1,4 +1,117 @@
-import * as LucideIcons from 'lucide-react';
+import {
+  AlertCircle, Apple, ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowRight,
+  Baby, Banknote, Bell, Calendar, CalendarClock, CalendarDays,
+  Car, ChartColumn, Check, CheckCircle2, ChevronDown, ChevronLeft,
+  ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, Clapperboard, Cloud,
+  Code, Copy, CreditCard, Dumbbell, Edit2, FileText,
+  Fuel, Globe, GraduationCap, Grid2x2, HandCoins, HeartPulse,
+  History, Home, House, Info, KeyRound, Landmark,
+  Languages, Laptop, LayoutDashboard, LineChart, Link, LogOut,
+  Menu, MessageCircle, Minus, Moon, Music2, NotebookPen,
+  Package, Pause, PawPrint, PenTool, Pencil, PiggyBank,
+  Plane, Play, Plus, Receipt, RefreshCw, Repeat,
+  RotateCcw, Scissors, Search, SearchX, Server, Settings,
+  Shield, ShieldCheck, Shirt, ShoppingBag, SlidersHorizontal, Smartphone,
+  Sun, Tag, Target, Trash2, TrendingDown, TrendingUp,
+  Tv, UtensilsCrossed, Wallet, WifiOff, Wine, X,
+  Zap,
+} from 'lucide-react';
+
+// Only the icons in use. `import *` put all of lucide in the bundle, most of its size. A new
+// name has to be added here; in development an unknown one says so in the console.
+const ICONS = {
+  'alert-circle': AlertCircle,
+  'apple': Apple,
+  'arrow-down-to-line': ArrowDownToLine,
+  'arrow-left': ArrowLeft,
+  'arrow-left-right': ArrowLeftRight,
+  'arrow-right': ArrowRight,
+  'baby': Baby,
+  'banknote': Banknote,
+  'bell': Bell,
+  'calendar': Calendar,
+  'calendar-clock': CalendarClock,
+  'calendar-days': CalendarDays,
+  'car': Car,
+  'chart-column': ChartColumn,
+  'check': Check,
+  'check-circle-2': CheckCircle2,
+  'chevron-down': ChevronDown,
+  'chevron-left': ChevronLeft,
+  'chevron-right': ChevronRight,
+  'chevron-up': ChevronUp,
+  'chevrons-left': ChevronsLeft,
+  'chevrons-right': ChevronsRight,
+  'clapperboard': Clapperboard,
+  'cloud': Cloud,
+  'code': Code,
+  'copy': Copy,
+  'credit-card': CreditCard,
+  'dumbbell': Dumbbell,
+  'edit-2': Edit2,
+  'file-text': FileText,
+  'fuel': Fuel,
+  'globe': Globe,
+  'graduation-cap': GraduationCap,
+  'grid-2x2': Grid2x2,
+  'hand-coins': HandCoins,
+  'heart-pulse': HeartPulse,
+  'history': History,
+  'home': Home,
+  'house': House,
+  'info': Info,
+  'key-round': KeyRound,
+  'landmark': Landmark,
+  'languages': Languages,
+  'laptop': Laptop,
+  'layout-dashboard': LayoutDashboard,
+  'line-chart': LineChart,
+  'link': Link,
+  'log-out': LogOut,
+  'menu': Menu,
+  'message-circle': MessageCircle,
+  'minus': Minus,
+  'moon': Moon,
+  'music-2': Music2,
+  'notebook-pen': NotebookPen,
+  'package': Package,
+  'pause': Pause,
+  'paw-print': PawPrint,
+  'pen-tool': PenTool,
+  'pencil': Pencil,
+  'piggy-bank': PiggyBank,
+  'plane': Plane,
+  'play': Play,
+  'plus': Plus,
+  'receipt': Receipt,
+  'refresh-cw': RefreshCw,
+  'repeat': Repeat,
+  'rotate-ccw': RotateCcw,
+  'scissors': Scissors,
+  'search': Search,
+  'search-x': SearchX,
+  'server': Server,
+  'settings': Settings,
+  'shield': Shield,
+  'shield-check': ShieldCheck,
+  'shirt': Shirt,
+  'shopping-bag': ShoppingBag,
+  'sliders-horizontal': SlidersHorizontal,
+  'smartphone': Smartphone,
+  'sun': Sun,
+  'tag': Tag,
+  'target': Target,
+  'trash-2': Trash2,
+  'trending-down': TrendingDown,
+  'trending-up': TrendingUp,
+  'tv': Tv,
+  'utensils-crossed': UtensilsCrossed,
+  'wallet': Wallet,
+  'wifi-off': WifiOff,
+  'wine': Wine,
+  'x': X,
+  'zap': Zap,
+};
 
 // Icons that point along the reading direction. In Hebrew "next" is to the left, so these
 // mirror under dir="rtl" (see .flip-rtl in index.css). Pass noFlip where a caller already
@@ -7,9 +120,11 @@ const DIRECTIONAL = new Set(['chevron-right', 'chevron-left', 'arrow-right', 'ar
 
 export default function Icon({ name, size = 16, strokeWidth = 1.75, color, style, className, noFlip }) {
   if (!name) return null;
-  const pascal = name.split(/[-_]/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('');
-  const IconComponent = LucideIcons[pascal];
-  if (!IconComponent) return null;
+  const IconComponent = ICONS[name];
+  if (!IconComponent) {
+    if (import.meta.env.DEV) console.warn(`Icon "${name}" is not in components/ui/Icon.jsx`);
+    return null;
+  }
   const cls = [className, !noFlip && DIRECTIONAL.has(name) ? 'flip-rtl' : null].filter(Boolean).join(' ') || undefined;
   return <IconComponent size={size} strokeWidth={strokeWidth} color={color} style={style} className={cls} aria-hidden="true" />;
 }

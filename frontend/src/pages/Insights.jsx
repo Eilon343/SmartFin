@@ -12,10 +12,6 @@ import PeriodPicker from '../components/ui/PeriodPicker';
 import EmptyState from '../components/ui/EmptyState';
 
 
-function ordinal(n) {
-  const s = ['th', 'st', 'nd', 'rd'], v = n % 100;
-  return n + (s[(v - 20) % 10] || s[v] || s[0]);
-}
 // Period options come from lib/cycle.getRecentCycles — see Dashboard.
 
 /* ---------- Spending by category: a ranked list ---------- */
@@ -79,6 +75,26 @@ function useNarrow() {
   return narrow;
 }
 
+/**
+ * Spending so far against the server's ideal curve, up to today. The chart and the "Spending
+ * pace" card both read this, so they cannot disagree. The card used to divide the total by the
+ * day, which counts rent paid on the 1st as if it were spent again every day, and warned people
+ * who were under their target.
+ */
+function paceToday(data) {
+  const target = data.pacing_target?.total || 0;
+  const ideal = Array.isArray(data.ideal) && data.ideal.length === data.days_in_cycle ? data.ideal : [];
+  const spent = (data.daily || []).slice(0, data.cycle_day).reduce((sum, v) => sum + (v ?? 0), 0);
+  return { target, ideal, spent, diff: spent - (ideal[data.cycle_day - 1] ?? target) };
+}
+
+// Axis amounts at a precision that keeps the five labels apart: "₪0k" five times is no axis.
+function axisLabel(v, max) {
+  if (max < 1000) return `₪${Math.round(v)}`;
+  if (max < 8000) return `₪${(v / 1000).toFixed(1)}k`;
+  return `₪${Math.round(v / 1000)}k`;
+}
+
 function MomentumChart({ data, t }) {
   // The target and the ideal curve both come from the server now (forecastMath.pacingTarget
   // / momentumIdeal). They used to be `budget_total || three_mo_avg_total` with the curve
@@ -87,10 +103,7 @@ function MomentumChart({ data, t }) {
   // a month they land on the 1st of. Keeping the arithmetic on one side of the wire is also
   // what stops this drifting from the backend the way the dashboard sparkline did.
   const pacing = data.pacing_target || null;
-  const target = pacing ? pacing.total : 0;
-  const idealCurve = Array.isArray(data.ideal) && data.ideal.length === data.days_in_cycle
-    ? data.ideal
-    : [];
+  const { target, ideal: idealCurve, spent: todayValue, diff: overUnder } = paceToday(data);
   const cum = [];
   let running = 0;
   for (const v of data.daily) {
@@ -130,9 +143,6 @@ function MomentumChart({ data, t }) {
     else setHover(null);
   };
 
-  const todayValue = cum[data.cycle_day - 1] || 0;
-  const idealAtToday = idealCurve[data.cycle_day - 1] ?? target;
-  const overUnder = todayValue - idealAtToday;
   const isOver = overUnder > 0;
 
   // What the target is made of, said plainly. "₪3,400 target" was ambiguous even when the
@@ -152,9 +162,9 @@ function MomentumChart({ data, t }) {
         <div className="stack" style={{ gap: 4 }}>
           <h3 className="h2">{t('ins_mom_title')}</h3>
           <span className="muted" style={{ fontSize: 12 }}>
-            {t('ins_mom_sub').replace('{target}', fmt(target))}
+            {target > 0 ? t('ins_mom_sub').replace('{target}', fmt(target)) : t('ins_mom_sub_none')}
           </span>
-          <span className="muted-2" style={{ fontSize: 12 }}>{targetNote}</span>
+          {target > 0 && <span className="muted-2" style={{ fontSize: 12 }}>{targetNote}</span>}
         </div>
         {target > 0 && (
           <span className={`chip ${isOver ? 'down' : 'up'}`}>
@@ -184,7 +194,7 @@ function MomentumChart({ data, t }) {
                     stroke="var(--row-divider, var(--line))" strokeWidth="1" />
               <text x={padL - 8} y={padT + innerH * (1 - g) + 3} textAnchor="end"
                     fontSize="13" fill="var(--text-2)">
-                ₪{Math.round((yMax * g) / 1000)}k
+                {axisLabel(yMax * g, yMax)}
               </text>
             </g>
           ))}
@@ -247,9 +257,9 @@ function MomentumChart({ data, t }) {
 
       <div className="legend" style={{ marginTop: 14, gap: 16 }}>
         <div><span className="dot" style={{ background: 'var(--emerald)' }} /> {t('ins_mom_legend_cum')}</div>
-        <div><span style={{ width: 14, height: 1.5, background: 'var(--text-3)', display: 'inline-block' }} /> {t('ins_mom_legend_ideal')}</div>
+        {target > 0 && <div><span style={{ width: 14, height: 1.5, background: 'var(--text-3)', display: 'inline-block' }} /> {t('ins_mom_legend_ideal')}</div>}
         <div className="muted" style={{ marginInlineStart: 'auto', fontSize: 12 }}>
-          {t('ins_mom_summary')
+          {t(target > 0 ? 'ins_mom_summary' : 'ins_mom_summary_none')
             .replace('{v}', fmt(todayValue))
             .replace('{t}', fmt(target))
             .replace('{d}', data.cycle_day)
@@ -267,7 +277,8 @@ function TrendBars({ data, t }) {
     .map((c) => {
       const delta = c.spent - c.three_mo_avg;
       const deltaPct = c.three_mo_avg ? (delta / c.three_mo_avg) * 100 : (c.spent > 0 ? 100 : 0);
-      return { ...c, color: catColor(c.name), icon: catIcon(c.name), delta, deltaPct };
+      return { ...c, color: catColor(c.name), icon: catIcon(c.name), delta, deltaPct,
+        label: c.three_mo_avg ? `${delta > 0 ? '+' : ''}${deltaPct.toFixed(0)}%` : t('ins_trend_new') };
     })
     .sort((a, b) => b.deltaPct - a.deltaPct);
 
@@ -299,7 +310,8 @@ function TrendBars({ data, t }) {
         {rows.map(r => {
           const widthPct = (Math.abs(r.deltaPct) / maxAbs) * 50;
           const isUp = r.delta > 0;
-          const barColor = isUp ? 'var(--rose)' : 'var(--emerald)';
+          // A category with no history is neither up nor down.
+          const barColor = !r.three_mo_avg ? 'var(--text-2)' : isUp ? 'var(--rose)' : 'var(--emerald)';
           return (
             <div key={r.category_id} className="trend-row">
               <div className="trend-name row" style={{ gap: 10, minWidth: 0 }}>
@@ -310,7 +322,7 @@ function TrendBars({ data, t }) {
                   {t(r.name)}
                 </span>
                 <span className="trend-pct-mobile mono tnum" style={{ marginInlineStart: 'auto', fontSize: 12, fontWeight: 700, color: barColor }}>
-                  {isUp ? '+' : ''}{r.deltaPct.toFixed(0)}%
+                  {r.label}
                 </span>
                 <span className="trend-amt-mobile mono tnum" style={{ fontSize: 12, color: 'var(--text-3)' }} dir="ltr">
                   {fmt(r.spent)}
@@ -333,13 +345,13 @@ function TrendBars({ data, t }) {
                     transform: isUp ? 'translateY(-50%)' : 'translate(-100%, -50%)',
                     fontSize: 12, fontWeight: 600, color: barColor, whiteSpace: 'nowrap',
                   }}>
-                    {isUp ? '+' : ''}{r.deltaPct.toFixed(0)}%
+                    {r.label}
                   </span>
                 </div>
               </div>
               <div className="trend-amt-desktop mono tnum" style={{ fontSize: 12.5, textAlign: 'end' }}>
                 <span style={{ fontWeight: 600 }}>{fmt(r.spent)}</span>
-                <span className="muted-2" style={{ fontSize: 12 }}> / {fmt(r.three_mo_avg)}</span>
+                {r.three_mo_avg > 0 && <span className="muted-2" style={{ fontSize: 12 }}> / {fmt(r.three_mo_avg)}</span>}
               </div>
             </div>
           );
@@ -371,13 +383,8 @@ function TrendBars({ data, t }) {
 }
 
 /* ---------- Smart insights ---------- */
-function SmartInsights({ data, t, lang }) {
-  const totalSpent = data.total_spent;
-  const avgTotal = data.three_mo_avg_total || 0;
-  const dailyAvg = data.cycle_day > 0 ? totalSpent / data.cycle_day : 0;
-  const projectedHitDay = avgTotal > 0 && dailyAvg > 0
-    ? Math.min(data.days_in_cycle, data.cycle_day + Math.max(0, Math.ceil((avgTotal - totalSpent) / dailyAvg)))
-    : null;
+function SmartInsights({ data, t }) {
+  const pace = paceToday(data);
 
   const cats = (data.by_category || [])
     .map(c => ({ ...c, delta: c.three_mo_avg ? ((c.spent - c.three_mo_avg) / c.three_mo_avg) * 100 : 0 }))
@@ -394,18 +401,23 @@ function SmartInsights({ data, t, lang }) {
   // sides rest on a few days. Early in the month one weekend and a quiet Monday produce a
   // confident-looking "+900% on weekends" that means nothing, and a near-zero weekday
   // average makes the ratio explode no matter how small the actual shekel gap is. The
-  // absolute per-day gap is shown alongside for the same reason.
-  const wkndReliable = (data.weekend_days_elapsed ?? 0) >= 2 && (data.weekday_days_elapsed ?? 0) >= 3 && wd > 0;
+  // absolute per-day gap is shown alongside for the same reason. Nothing at all on one side is
+  // missing data more often than a habit: "100% less on weekends" after one weekday purchase.
+  const wkndReliable = (data.weekend_days_elapsed ?? 0) >= 2 && (data.weekday_days_elapsed ?? 0) >= 3 && wd > 0 && we > 0;
 
   const cards = [];
 
-  const dayLabel = lang === 'he' ? projectedHitDay : ordinal(projectedHitDay);
-
-  if (projectedHitDay) {
+  if (pace.target > 0 && data.cycle_day > 0) {
+    const gap = Math.round(pace.diff);
+    const closed = data.cycle_day >= data.days_in_cycle;
+    const state = gap > 0 ? 'over' : gap < 0 ? 'under' : 'even';
     cards.push({
-      tone: 'amb', toneVar: 'amber', icon: 'flame', title: t('ins_burn_title'),
-      body: <>{t('ins_burn_body_pre')} <strong>{dayLabel}</strong>{t('ins_burn_body_post')} <span className="muted">{t('ins_burn_slow')}</span></>,
-      stat: <span className="mono tnum">{t('ins_burn_stat')} {projectedHitDay}</span>,
+      toneVar: gap > 0 ? 'amber' : 'emerald', icon: gap > 0 ? 'trending-up' : 'trending-down', title: t('ins_burn_title'),
+      body: t(`ins_burn_${closed ? 'closed_' : ''}${state}`)
+        .replace('{spent}', fmt(pace.spent))
+        .replace('{gap}', fmt(Math.abs(gap)))
+        .replace('{target}', fmt(pace.target)),
+      stat: null,
     });
   }
 
@@ -429,7 +441,7 @@ function SmartInsights({ data, t, lang }) {
       tone: 'idg', toneVar: 'indigo', icon: 'calendar-days', title: t('ins_wknd_title'),
       body: (
         <>{t('ins_wknd_pre')} <strong>{Math.abs(wkndPct).toFixed(0)}% {isWkndHigher ? t('ins_wknd_more') : t('ins_wknd_less')}</strong> {t('ins_wknd_post')}{' '}
-        <span className="muted">({fmtSign(we - wd)} {t('ins_wknd_per_day')} · {fmt(we)} vs {fmt(wd)})</span></>
+        <span className="muted">({fmtSign(we - wd)} {t('ins_wknd_per_day')} · {fmt(we)} {t('ins_wknd_vs')} {fmt(wd)})</span></>
       ),
       stat: null,
     });
@@ -508,7 +520,7 @@ export default function Insights() {
     <div className="view-enter ins-page">
       <PageHeader
         title={t('ins_title')}
-        sub={`${t('ins_sub')} ${sel?.full || month}`}
+        sub={t('ins_sub').replace('{period}', sel?.full || month)}
         actions={
           <>
             <PeriodPicker options={months} value={month} onChange={setMonth} showRange={false} />
@@ -536,7 +548,7 @@ export default function Insights() {
         <div className="ins-stack" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           <section aria-labelledby="ins-standout">
             <h2 className="h2" id="ins-standout" style={{ marginBottom: 12 }}>{t('ins_smart_title')}</h2>
-            <SmartInsights data={data} t={t} lang={lang} />
+            <SmartInsights data={data} t={t} />
           </section>
 
           <div className="grid ins-row-1" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.2fr)', gap: 18, alignItems: 'start' }}>

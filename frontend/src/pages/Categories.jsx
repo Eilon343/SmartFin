@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { useI18n } from '../context/I18nContext';
 import { useSettings } from '../context/SettingsContext';
 import { currentCycle, cycleRangeLabel, dayIndexIn, resolveCycle } from '../lib/cycle';
@@ -6,19 +6,14 @@ import api from '../api/client';
 import Icon from '../components/ui/Icon';
 import ProgressBar, { pct, tone } from '../components/ui/ProgressBar';
 import PageHeader from '../components/ui/PageHeader';
-import Drawer from '../components/ui/Drawer';
+import CategoryDrawer from '../components/CategoryDrawer';
+import LoadError from '../components/ui/LoadError';
 import Modal from '../components/ui/Modal';
 import Toast from '../components/ui/Toast';
-import { errorToast } from '../components/ui/toastTone';
 import Sk from '../components/ui/Skeleton';
 import { money as fmt } from '../lib/money';
 import { catIcon, catColor, TONE_COLOR } from '../lib/categories';
 
-
-function formatDate(isoOrDateStr, lang) {
-  const d = new Date(isoOrDateStr);
-  return d.toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'short', day: '2-digit' });
-}
 
 function CategoryCard({ budget, color, icon, onOpen, cycleDay, cycleDays }) {
   const { t } = useI18n();
@@ -68,164 +63,49 @@ function CategoryCard({ budget, color, icon, onOpen, cycleDay, cycleDays }) {
   );
 }
 
-function CategoryDrawer({ budget, color, icon, expenses, onClose, onBudgetSaved }) {
-  const { lang, t } = useI18n();
-  const [editing, setEditing] = useState(false);
-  const [limitVal, setLimitVal] = useState('');
-  const [carryOver, setCarryOver] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (budget) {
-      setLimitVal(budget.monthly_limit != null ? String(budget.monthly_limit) : '');
-      setCarryOver(!!budget.carry_over);
-      setEditing(false);
-    }
-  }, [budget]);
-
-  if (!budget) return null;
-  const catExpenses = expenses.filter(e =>
-    budget.category_id === null
-      ? e.category_name == null
-      : e.category_name === budget.category
-  );
-  const hasLimit = !budget.no_budget && budget.effective_limit != null;
-  const p = hasLimit ? pct(budget.spent, budget.effective_limit) : 0;
-
-  async function saveBudget(e) {
-    e.preventDefault();
-    const n = parseFloat(limitVal);
-    if (!n || n <= 0) return;
-    setSaving(true);
-    try {
-      await api.post('/budgets', { category_id: budget.category_id, monthly_limit: n, carry_over: carryOver });
-      setEditing(false);
-      onBudgetSaved();
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Drawer open={!!budget} onClose={onClose}>
-      <div className="between" style={{ padding: '18px 20px', borderBottom: '1px solid var(--line)' }}>
-        <div className="row" style={{ gap: 12 }}>
-          <div className="cat-icon" style={{ color }}><Icon name={icon} size={18} /></div>
-          <div className="stack">
-            <span style={{ fontWeight: 700, fontSize: 16 }}>{t(budget.category) || budget.category}</span>
-            <span className="muted" style={{ fontSize: 12 }}>{catExpenses.length} {t('dash_tx_month')}</span>
-          </div>
-        </div>
-        <button className="btn ghost icon" onClick={onClose}><Icon name="x" size={16} /></button>
-      </div>
-      <div style={{ padding: 20, overflow: 'auto', flex: 1 }}>
-        <div className="card card-pad" style={{ marginBottom: 16 }}>
-          {editing ? (
-            <form onSubmit={saveBudget} className="stack" style={{ gap: 12 }}>
-              <div className="between">
-                <span style={{ fontWeight: 600, fontSize: 14 }}>{t('dash_set_budget')}</span>
-                <button type="button" className="btn ghost icon" onClick={() => setEditing(false)}><Icon name="x" size={14} /></button>
-              </div>
-              <div className="field">
-                <label htmlFor="cat-dash-monthly-limit">{t('dash_monthly_limit')}</label>
-                <input id="cat-dash-monthly-limit" className="input mono" type="number" step="1" min="1" autoFocus
-                  value={limitVal} onChange={e => setLimitVal(e.target.value)} placeholder="2000" />
-              </div>
-              <label className="row" style={{ gap: 8, cursor: 'pointer', fontSize: 13 }}>
-                <input type="checkbox" checked={carryOver} onChange={e => setCarryOver(e.target.checked)} />
-                <span className="muted">{t('dash_roll_balance')}</span>
-              </label>
-              <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
-                <button type="button" className="btn" onClick={() => setEditing(false)}>{t('common_cancel')}</button>
-                <button type="submit" className="btn primary" disabled={saving}>
-                  <Icon name="check" size={13} /> {saving ? t('common_saving') : t('common_save')}
-                </button>
-              </div>
-            </form>
-          ) : (
-            <>
-              <div className="between" style={{ marginBottom: hasLimit ? 10 : 0 }}>
-                <span className="mono tnum" style={{ fontWeight: 700, fontSize: 22 }} dir="ltr">{fmt(budget.spent)}</span>
-                <div className="row" style={{ gap: 8 }}>
-                  {hasLimit && <span className="mono muted" dir="ltr">/ {fmt(budget.effective_limit)}</span>}
-                  {budget.category_id !== null && (
-                    <button className="btn ghost icon" style={{ width: 28, height: 28 }} onClick={() => setEditing(true)}>
-                      <Icon name="pencil" size={13} color="var(--text-3)" />
-                    </button>
-                  )}
-                </div>
-              </div>
-              {hasLimit && (
-                <>
-                  <ProgressBar value={budget.spent} max={budget.effective_limit} height={8} />
-                  <div className="between" style={{ marginTop: 10 }}>
-                    <span className="muted" style={{ fontSize: 12 }}>{Math.round(p)}% {t('dash_pct_used')}</span>
-                    <span className="mono" style={{ fontSize: 12, color: budget.spent > budget.effective_limit ? 'var(--rose)' : 'var(--emerald)' }} dir="ltr">
-                      {budget.spent > budget.effective_limit
-                        ? t('dash_over_by') + ' ' + fmt(budget.spent - budget.effective_limit)
-                        : fmt(budget.remaining) + ' ' + t('dash_left')}
-                    </span>
-                  </div>
-                  {budget.carry_over && (
-                    <div className="row" style={{ marginTop: 10, gap: 8 }}>
-                      <span className="chip amb"><Icon name="arrow-right" size={10} /> {t('dash_carry_over')}</span>
-                      {budget.carried_in > 0 && <span className="muted" style={{ fontSize: 12 }} dir="ltr">+{fmt(budget.carried_in)} {t('dash_rolled_in')}</span>}
-                    </div>
-                  )}
-                </>
-              )}
-              {!hasLimit && budget.category_id !== null && (
-                <button className="btn ghost" style={{ marginTop: 8, width: '100%', justifyContent: 'center', gap: 6 }}
-                  onClick={() => setEditing(true)}>
-                  <Icon name="plus" size={13} /> {t('dash_set_limit')}
-                </button>
-              )}
-            </>
-          )}
-        </div>
-        <div className="meta-label" style={{ marginBottom: 10 }}>{t('dash_transactions')}</div>
-        {catExpenses.length === 0
-          ? <div className="muted" style={{ fontSize: 13 }}>{t('dash_no_tx_cat')}</div>
-          : catExpenses.map(e => (
-              <div key={e.expense_id} className="between" style={{ padding: '12px 0', borderBottom: '1px solid var(--row-divider)' }}>
-                <div className="stack">
-                  <span style={{ fontSize: 13.5, fontWeight: 500 }}>{t(e.description || e.category_name) || e.description || e.category_name}</span>
-                  <span className="muted-2" style={{ fontSize: 12 }}>{formatDate(e.created_at, lang)}</span>
-                </div>
-                <span className="mono tnum" style={{ fontWeight: 600 }} dir="ltr">−{fmt(e.amount)}</span>
-              </div>
-            ))
-        }
-      </div>
-    </Drawer>
-  );
-}
-
 /* -------- New category modal -------- */
 function NewCategoryModal({ open, onClose, onSave }) {
   const { t } = useI18n();
   const [name, setName] = useState('');
-  useEffect(() => { if (open) setName(''); }, [open]);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const busy = useRef(false);
+  useEffect(() => { if (open) { setName(''); setError(''); setSaving(false); } }, [open]);
   const submit = async (e) => {
     e.preventDefault();
-    if (!name.trim()) return;
-    await onSave(name.trim());
-    onClose();
+    if (busy.current) return;
+    if (!name.trim()) { setError(t('cat_err_name')); return; }
+    busy.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      await onSave(name.trim());
+      onClose();
+    } catch (err) {
+      setError(err.response?.data?.error || t('cat_err_cre'));
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
   };
   return (
-    <Modal open={open} onClose={onClose}>
-      <form onSubmit={submit} className="stack" style={{ gap: 14 }}>
+    <Modal open={open} onClose={onClose} label={t('cat_new')}>
+      <form onSubmit={submit} className="stack" style={{ gap: 14 }} noValidate>
         <div className="between">
           <h3 className="h2" style={{ fontSize: 17 }}>{t('cat_new')}</h3>
-          <button type="button" className="btn ghost icon" onClick={onClose}><Icon name="x" size={16} /></button>
+          <button type="button" className="btn ghost icon row-icon-btn" onClick={onClose} aria-label={t('common_close')}><Icon name="x" size={16} /></button>
         </div>
         <div className="field">
           <label htmlFor="cat-cat-name">{t('cat_name')}</label>
-          <input id="cat-cat-name" className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t('cat_eg_name')} />
+          <input id="cat-cat-name" className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t('cat_eg_name')}
+            aria-invalid={error ? 'true' : undefined} aria-describedby={error ? 'cat-name-err' : undefined} />
         </div>
+        {error && <div id="cat-name-err" className="form-error" role="alert">{error}</div>}
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" className="btn" onClick={onClose}>{t('common_cancel')}</button>
-          <button type="submit" className="btn primary"><Icon name="check" size={13} /> {t('common_create')}</button>
+          <button type="submit" className="btn primary" disabled={saving}>
+            {saving ? t('common_saving') : <><Icon name="check" size={13} /> {t('common_create')}</>}
+          </button>
         </div>
       </form>
     </Modal>
@@ -244,6 +124,7 @@ export default function Categories() {
   const [newCatOpen, setNewCatOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [showIdle, setShowIdle] = useState(false);
+  const [failed, setFailed] = useState({ budgets: false, expenses: false });
 
   const load = useCallback(() => {
     setLoading(true);
@@ -251,6 +132,7 @@ export default function Categories() {
       api.get(`/budgets?month=${month}`),
       api.get(`/expenses?month=${month}`),
     ]).then(([b, e]) => {
+      setFailed({ budgets: b.status === 'rejected', expenses: e.status === 'rejected' });
       if (b.status === 'fulfilled') setBudgets((b.value.data.budgets || []).slice().sort((a, z) => a.category.localeCompare(z.category)));
       if (e.status === 'fulfilled') setExpenses(Array.isArray(e.value.data) ? e.value.data : []);
     }).finally(() => setLoading(false));
@@ -258,14 +140,11 @@ export default function Categories() {
 
   useEffect(() => { load(); }, [load]);
 
+  // Rejects on failure: the dialog stays open with the name and says what went wrong.
   const handleNewCategory = async (name) => {
-    try {
-      await api.post('/categories', { name });
-      setToast(`${t('cat_toast_cre')} "${name}"`);
-      load();
-    } catch (err) {
-      setToast(errorToast(err.response?.data?.error || t('cat_err_cre')));
-    }
+    await api.post('/categories', { name });
+    setToast(`${t('cat_toast_cre')} "${name}"`);
+    load();
   };
 
   // Spend is compared only with the limits that exist: putting an unbudgeted category's
@@ -335,6 +214,11 @@ export default function Categories() {
         }
       />
 
+      {failed.budgets && budgets.length > 0 && <LoadError stale title={t('load_err_stale')} onRetry={load} />}
+      {failed.budgets && budgets.length === 0 && (
+        <div className="card"><LoadError title={t('cat_err_load')} onRetry={load} /></div>
+      )}
+
       {totalSpent > 0 && (
         <div className="card card-pad-lg" style={{ marginBottom: 20 }}>
           <div className="between" style={{ marginBottom: 12, gap: 12, flexWrap: 'wrap' }}>
@@ -363,7 +247,7 @@ export default function Categories() {
         </div>
       )}
 
-      <div className="grid grid-3">
+      {!(failed.budgets && budgets.length === 0) && <div className="grid grid-3">
           {shown.map((b) => (
             <CategoryCard
               key={b.budget_id ?? b.category}
@@ -379,7 +263,7 @@ export default function Categories() {
             <Icon name="plus" size={22} color="var(--text-2)" />
             <span>{t('cat_new')}</span>
           </button>
-        </div>
+        </div>}
       {idle.length > 0 && (
         <button type="button" className="btn ghost cat-idle-toggle" aria-expanded={showIdle} onClick={() => setShowIdle(v => !v)}>
           <Icon name={showIdle ? 'chevron-up' : 'chevron-down'} size={14} />
@@ -393,6 +277,8 @@ export default function Categories() {
           color={openBudget.color}
           icon={openBudget.icon}
           expenses={expenses}
+          txFailed={failed.expenses}
+          onRetry={load}
           onClose={() => setOpenBudget(null)}
           onBudgetSaved={() => { setToast(t('cat_toast_save')); load(); setOpenBudget(null); }}
         />

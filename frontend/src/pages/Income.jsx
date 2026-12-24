@@ -9,6 +9,8 @@ import Modal from '../components/ui/Modal';
 import { money } from '../lib/money';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
+import LoadError from '../components/ui/LoadError';
+import PeriodOptions from '../components/ui/PeriodOptions';
 import Sk from '../components/ui/Skeleton';
 
 const EMPTY_FORM = {
@@ -79,6 +81,7 @@ export default function Income() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const reload = useCallback(() => {
     setLoading(true);
@@ -89,9 +92,10 @@ export default function Income() {
       .then(([r1, r2]) => {
         setEntries(r1.data);
         setSummary(r2.data);
-        setError('');
+        setLoadFailed(false);
       })
-      .catch(() => setError(t('inc_err_load')))
+      // Clear the last period's rows: they would sit under this period's name.
+      .catch(() => { setEntries([]); setSummary(null); setLoadFailed(true); })
       .finally(() => setLoading(false));
   }, [month]);
 
@@ -149,7 +153,7 @@ export default function Income() {
       closeModal();
       reload();
     } catch (err) {
-      setError(err.response?.data?.error || t('inc_err_load'));
+      setError(err.response?.data?.error || t('inc_err_save'));
     } finally {
       setSaving(false);
     }
@@ -163,7 +167,7 @@ export default function Income() {
       setDeleteTarget(null);
       reload();
     } catch (err) {
-      setError(err.response?.data?.error || t('inc_err_load'));
+      setError(err.response?.data?.error || t('inc_err_del'));
     } finally {
       setDeleting(false);
     }
@@ -173,20 +177,13 @@ export default function Income() {
     <div className="view-enter">
       <Sk width="25%" height={28} style={{ marginBottom: 8 }} />
       <Sk width="55%" height={13} style={{ marginBottom: 24 }} />
-      <Sk width={160} height={36} radius={10} style={{ marginBottom: 20 }} />
-      <div className="grid grid-3" style={{ marginBottom: 20 }}>
-        {[1,2,3].map(i => (
-          <div key={i} className="card card-pad-lg">
-            <Sk width="55%" height={11} style={{ marginBottom: 12 }} />
-            <Sk width="60%" height={36} style={{ marginBottom: 8 }} />
-            <Sk width="35%" height={11} />
-          </div>
-        ))}
+      <div className="exp-period" style={{ marginBottom: 18 }}>
+        <Sk width={220} height={44} radius={10} />
+        <Sk width={260} height={16} />
       </div>
       <div className="card" style={{ overflow: 'hidden' }}>
         <div className="between" style={{ padding: '18px 22px', borderBottom: '1px solid var(--line)' }}>
-          <Sk width={200} height={18} />
-          <Sk width={64} height={32} radius={8} />
+          <Sk width={120} height={18} />
         </div>
         <div style={{ padding: '12px 22px 20px' }}>
           {[1,2,3,4].map(i => <Sk key={i} height={44} radius={8} style={{ marginBottom: 8 }} />)}
@@ -202,25 +199,20 @@ export default function Income() {
         sub={t('inc_sub')}
         actions={<button className="btn primary" onClick={openAdd}><Icon name="plus" size={14} /> {t('inc_add_btn')}</button>}
       />
-      {error && !modalOpen && !deleteTarget && (
-        <div className="form-error" role="alert" style={{ marginBottom: 16 }}>{error}</div>
-      )}
 
       <div className="exp-period" style={{ marginBottom: 18 }}>
         <div className="period-select-wrap">
           <select className="input period-select" aria-label={t('ins_select_month')}
             value={month} onChange={e => setMonth(e.target.value)}>
-            {getCycleOptions(settings, lang).map(o => (
-              <option key={o.iso} value={o.iso}>{o.label}</option>
-            ))}
+            <PeriodOptions options={getCycleOptions(settings, lang)} current={currentCycle(settings)} />
           </select>
           <Icon name="calendar" size={14} color="var(--text-2)" className="period-select-icon" />
         </div>
-        <p className="exp-summary">
+        {!loadFailed && <p className="exp-summary">
           <strong className="mono tnum">{money(summary?.total ?? 0)}</strong> {t('inc_summary_total')}
           {' · '}{t('inc_summary_fixed')} <span className="mono tnum">{money(summary?.fixed_total ?? 0)}</span>
           {' · '}{t('inc_summary_var')} <span className="mono tnum">{money(summary?.variable_total ?? 0)}</span>
-        </p>
+        </p>}
       </div>
 
       {/* Entries */}
@@ -229,7 +221,9 @@ export default function Income() {
           <h2 className="h2">{t('inc_entries')}</h2>
         </div>
 
-        {entries.length === 0 ? (
+        {loadFailed ? (
+          <LoadError title={t('inc_err_load')} body="" onRetry={reload} />
+        ) : entries.length === 0 ? (
           <EmptyState compact icon="wallet" title={t('inc_none_title')} body={t('inc_none_body')} />
         ) : (
           <div style={{ padding: '0 22px 14px' }}>
@@ -315,7 +309,7 @@ export default function Income() {
 
 
       {/* Add Modal */}
-      <Modal open={modalOpen} onClose={closeModal}>
+      <Modal open={modalOpen} onClose={closeModal} label={form.income_id ? t('inc_edit') : t('inc_new')}>
         <div>
           <h3 className="h2" style={{ marginBottom: 20 }}>
             {form.income_id ? t('inc_edit') : t('inc_new')}
@@ -367,9 +361,7 @@ export default function Income() {
                     value={form.month}
                     onChange={e => setForm(f => ({ ...f, month: e.target.value }))}
                   >
-                    {getMonthOptions(lang).map(o => (
-                      <option key={o.iso} value={o.iso}>{o.label}</option>
-                    ))}
+                    <PeriodOptions options={getMonthOptions(lang)} current={currentMonth()} />
                   </select>
                   <Icon name="calendar" size={14} color="var(--text-3)" style={{ position: 'absolute', [lang === 'he' ? 'left' : 'right']: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
                 </div>
@@ -385,9 +377,7 @@ export default function Income() {
               />
             </div>
             {error && (
-              <div style={{
-                color: 'var(--rose)', fontSize: 13, marginTop: 4
-              }}>{error}</div>
+              <div className="form-error" role="alert">{error}</div>
             )}
             <div className="row" style={{ gap: 10, justifyContent: 'flex-end', marginTop: 4 }}>
               <button type="button" className="btn" onClick={closeModal}>{t('common_cancel')}</button>
@@ -400,15 +390,15 @@ export default function Income() {
       </Modal>
 
       {/* Delete confirmation */}
-      <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)}>
+      <Modal open={!!deleteTarget} onClose={() => { setDeleteTarget(null); setError(''); }} label={t('inc_del_title')}>
         <div>
           <h3 className="h2" style={{ marginBottom: 10 }}>{t('inc_del_title')}</h3>
           <p style={{ color: 'var(--text-2)', fontSize: 13, marginBottom: 20 }}>
             {t('inc_del_confirm')} <strong style={{ color: 'var(--text-0)' }}>{deleteTarget?.source}</strong> ({deleteTarget?.month})?
           </p>
-          {error && <div style={{ color: 'var(--rose)', fontSize: 13, marginBottom: 15 }}>{error}</div>}
+          {error && <div className="form-error" role="alert" style={{ marginBottom: 15 }}>{error}</div>}
           <div className="row" style={{ gap: 10, justifyContent: 'flex-end' }}>
-            <button className="btn" onClick={() => setDeleteTarget(null)}>{t('common_cancel')}</button>
+            <button className="btn" onClick={() => { setDeleteTarget(null); setError(''); }}>{t('common_cancel')}</button>
             <button className="btn danger" onClick={handleDelete} disabled={deleting}>
               {deleting ? t('common_saving') : t('common_delete')}
             </button>

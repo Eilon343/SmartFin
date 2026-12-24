@@ -1,8 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import Icon from './ui/Icon';
+import Sk from './ui/Skeleton';
+import LoadError from './ui/LoadError';
+import ErrorBoundary from './ui/ErrorBoundary';
 import Drawer from './ui/Drawer';
 import LogTransaction from './LogTransaction';
 import WhatsNewModal from './WhatsNewModal';
@@ -76,6 +79,17 @@ function NavList({ activeNav, onNavigate }) {
         </div>
       ))}
     </>
+  );
+}
+
+// While a page's own code is on its way: a title and a card, the shape every page starts with.
+function PageSkeleton() {
+  return (
+    <div aria-hidden="true">
+      <Sk width="38%" height={28} style={{ marginBottom: 8 }} />
+      <Sk width="55%" height={13} style={{ marginBottom: 24 }} />
+      <Sk height={260} radius={14} />
+    </div>
   );
 }
 
@@ -240,7 +254,12 @@ export default function Layout() {
               </button>
             </section>
           )}
-          <Outlet />
+          {/* Keyed by page, so one that failed does not take the next one down with it. */}
+          <ErrorBoundary key={activeNav} fallback={
+            <div className="card"><LoadError title={t('page_err')} onRetry={() => window.location.reload()} /></div>
+          }>
+            <Suspense fallback={<PageSkeleton />}><Outlet /></Suspense>
+          </ErrorBoundary>
         </div>
       </main>
 

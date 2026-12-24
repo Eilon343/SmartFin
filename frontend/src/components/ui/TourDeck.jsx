@@ -68,7 +68,7 @@ export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
   };
 
   return (
-    <Modal open={open} onClose={finish}>
+    <Modal open={open} onClose={finish} label={eyebrow}>
       <div
         className="stack"
         style={{ gap: 0, maxWidth: 440, touchAction: 'pan-y' }}
@@ -77,7 +77,7 @@ export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
       >
         {/* Skip is always reachable — a tour you cannot leave is an obstacle. */}
         <div className="between" style={{ marginBottom: 4 }}>
-          <span className="muted-2" style={{ fontSize: 12, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+          <span className="muted-2" style={{ fontSize: 13 }}>
             {eyebrow}
           </span>
           <button className="btn ghost icon" onClick={finish} aria-label={t('whatsnew_skip')}>
@@ -113,20 +113,16 @@ export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
         </div>
 
         <div className="between whatsnew-footer" style={{ marginTop: 18, gap: 12, flexWrap: 'wrap' }}>
-          <div className="row" style={{ gap: 6 }}>
+          <div className="row" style={{ gap: 0 }}>
             {pages.map((p, i) => (
               <button
                 key={p.key}
+                type="button"
+                className="tour-dot"
                 onClick={() => goTo(i)}
-                aria-label={`${i + 1}`}
+                aria-label={t('tour_page').replace('{n}', i + 1).replace('{total}', pages.length)}
                 aria-current={i === page}
-                style={{
-                  width: i === page ? 18 : 6, height: 6, borderRadius: 999, padding: 0,
-                  border: 'none', cursor: 'pointer',
-                  background: i === page ? 'var(--text-1)' : 'var(--line-2)',
-                  transition: 'width .2s, background .2s',
-                }}
-              />
+              ><span /></button>
             ))}
           </div>
 

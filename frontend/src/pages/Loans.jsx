@@ -4,6 +4,7 @@ import api from '../api/client';
 import Icon from '../components/ui/Icon';
 import PageHeader from '../components/ui/PageHeader';
 import Modal from '../components/ui/Modal';
+import LoadError from '../components/ui/LoadError';
 import Sk from '../components/ui/Skeleton';
 import { money as fmt } from '../lib/money';
 import EmptyState from '../components/ui/EmptyState';
@@ -113,7 +114,7 @@ export default function Loans() {
       setDetail(null);
       reload();
     } catch {
-      setError(t('loan_err_save'));
+      setError(t('loan_err_del'));
     }
   }
 
@@ -146,7 +147,7 @@ export default function Loans() {
     <div className="view-enter">
       <PageHeader title={t('loan_title')} sub={t('loan_sub')} />
 
-      {loadError && <div className="form-error" role="alert" style={{ marginBottom: 16 }}>{loadError}</div>}
+      {loadError && loans.length > 0 && <LoadError stale title={t('load_err_stale')} onRetry={reload} />}
 
       {loans.length > 0 && <div className="grid grid-3" style={{ marginBottom: 20 }}>
         <div className="card card-pad-lg">
@@ -200,7 +201,9 @@ export default function Loans() {
             <Icon name="plus" size={14} /> {t('common_add')}
           </button>
         </div>
-        {loans.length === 0 ? (
+        {loans.length === 0 && loadError ? (
+          <LoadError title={loadError} onRetry={reload} />
+        ) : loans.length === 0 ? (
           <EmptyState compact icon="landmark" body={t(detected?.length > 0 ? 'loan_none' : 'loan_none_plain')} />
         ) : (
           <div style={{ padding: '0 22px 14px' }}>
@@ -237,7 +240,7 @@ export default function Loans() {
       </p>
 
       {/* Detail screen */}
-      <Modal open={!!detail} onClose={() => setDetail(null)}>
+      <Modal open={!!detail} onClose={() => setDetail(null)} label={detail?.lender}>
         {detail && (
           <div>
             <h3 className="h2" style={{ marginBottom: 4 }}>{detail.lender}</h3>
@@ -277,7 +280,7 @@ export default function Loans() {
               )}
             </div>
             <div className="row" style={{ gap: 10, justifyContent: 'flex-end' }}>
-              <button className="btn danger" onClick={() => setDeleteTarget(detail)}>{t('common_delete')}</button>
+              <button className="btn danger" onClick={() => { setError(''); setDeleteTarget(detail); }}>{t('common_delete')}</button>
               <button className="btn primary" onClick={() => openEdit(detail)}>
                 <Icon name="pencil" size={13} /> {t('loan_update')}
               </button>
@@ -287,7 +290,7 @@ export default function Loans() {
       </Modal>
 
       {/* Add / edit */}
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)}>
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} label={editing ? t('loan_edit') : t('loan_new')}>
         <div>
           <h3 className="h2" style={{ marginBottom: 6 }}>{editing ? t('loan_edit') : t('loan_new')}</h3>
           <p className="muted-2" style={{ fontSize: 12, marginBottom: 16 }}>{t('loan_manual_note')}</p>
@@ -317,7 +320,7 @@ export default function Loans() {
               <span className="muted-2" style={{ fontSize: 12 }}>{t('loan_link_hint')}</span>
             </div>
             {field('notes', t('loan_notes'))}
-            {error && <div style={{ color: 'var(--rose)', fontSize: 12 }}>{error}</div>}
+            {error && <div className="form-error" role="alert">{error}</div>}
             <div className="row" style={{ gap: 10, justifyContent: 'flex-end', marginTop: 4 }}>
               <button type="button" className="btn" onClick={() => setModalOpen(false)}>{t('common_cancel')}</button>
               <button type="submit" className="btn primary" disabled={saving}>{saving ? t('common_saving') : t('loan_save')}</button>
@@ -326,12 +329,13 @@ export default function Loans() {
         </div>
       </Modal>
 
-      <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)}>
+      <Modal open={!!deleteTarget} onClose={() => { setDeleteTarget(null); setError(''); }} label={t('loan_del_title')}>
         <div>
           <h3 className="h2" style={{ marginBottom: 10 }}>{t('loan_del_title')}</h3>
           <p style={{ color: 'var(--text-2)', fontSize: 13, marginBottom: 20 }}>{deleteTarget?.lender}</p>
+          {error && <div className="form-error" role="alert" style={{ marginBottom: 14 }}>{error}</div>}
           <div className="row" style={{ gap: 10, justifyContent: 'flex-end' }}>
-            <button className="btn" onClick={() => setDeleteTarget(null)}>{t('common_cancel')}</button>
+            <button className="btn" onClick={() => { setDeleteTarget(null); setError(''); }}>{t('common_cancel')}</button>
             <button className="btn danger" onClick={handleDelete}>{t('common_delete')}</button>
           </div>
         </div>

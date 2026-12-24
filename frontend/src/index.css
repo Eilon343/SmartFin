@@ -842,3 +842,33 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; min-height:
 /* A list read row by row: past about 920px the merchant and its amount drift too far apart
    to read as one line (at 1920 they were 1,250px apart). */
 .exp-page { max-width: 920px; }
+
+/* ── Failed loads and field errors ── */
+.load-stale { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.load-stale-text { flex: 1 1 200px; font-size: 13px; color: var(--text-1); }
+.field-err { color: var(--rose); font-size: 13px; line-height: 1.4; }
+.input[aria-invalid="true"], .select[aria-invalid="true"] { border-color: var(--rose); }
+
+/* ── Goal or investment ── */
+.goal-type { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 4px;
+  background: var(--input-bg); border: 1px solid var(--line-2); border-radius: 12px; }
+.goal-type-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 8px;
+  border: 0; border-radius: 9px; background: transparent; color: var(--text-2); font: inherit; cursor: pointer; }
+.goal-type-btn[aria-pressed="true"] { background: var(--card); color: var(--emerald); box-shadow: var(--shadow-card); }
+.goal-type-label { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.goal-type-btn[aria-pressed="true"] .goal-type-label { color: var(--text-0); }
+.goal-type-sub { font-size: 12px; color: var(--text-2); }
+
+/* ── First steps: what a dashboard with no income shows in place of zeros ── */
+.first-steps { list-style: none; margin: 16px 0 0; padding: 0; }
+.first-steps li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 14px 0; border-top: 1px solid var(--line); }
+.first-steps li > div { flex: 1 1 220px; }
+.first-steps li:last-child { padding-bottom: 0; }
+
+/* ── Tour progress: a 6px dot inside a target a thumb can hit ── */
+.tour-dot { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px;
+  padding: 0; border: 0; background: none; cursor: pointer; }
+.tour-dot span { width: 6px; height: 6px; border-radius: 999px; background: var(--text-3); transition: width .2s; }
+.tour-dot[aria-current="true"] span { width: 18px; background: var(--text-0); }
+
+a.btn { text-decoration: none; }

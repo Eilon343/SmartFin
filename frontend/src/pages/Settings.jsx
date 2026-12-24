@@ -1,10 +1,12 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { useLocation } from 'react-router-dom';
 import { useI18n } from '../context/I18nContext';
 import { useSettings } from '../context/SettingsContext';
 import { currentCycle, resolveCycle } from '../lib/cycle';
 import Icon from '../components/ui/Icon';
+import LoadError from '../components/ui/LoadError';
 import PageHeader from '../components/ui/PageHeader';
 import Modal from '../components/ui/Modal';
 import Toast from '../components/ui/Toast';
@@ -143,16 +145,24 @@ function BankConnectModal({ open, onClose, onSave }) {
   const [companyId, setCompanyId] = useState('');
   const [credentials, setCredentials] = useState({});
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [listFailed, setListFailed] = useState(false);
+
+  const loadCompanies = useCallback(() => {
+    setListFailed(false);
+    api.get('/bank-connections/companies').then(res => {
+      setCompanies(res.data || []);
+      if (res.data?.length) setCompanyId(res.data[0].id);
+    }).catch(() => setListFailed(true));
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     setCredentials({});
     setSaving(false);
-    api.get('/bank-connections/companies').then(res => {
-      setCompanies(res.data || []);
-      if (res.data?.length) setCompanyId(res.data[0].id);
-    });
-  }, [open]);
+    setError('');
+    loadCompanies();
+  }, [open, loadCompanies]);
 
   const company = companies.find(c => c.id === companyId);
 
@@ -160,22 +170,25 @@ function BankConnectModal({ open, onClose, onSave }) {
     e.preventDefault();
     if (!company) return;
     setSaving(true);
+    setError('');
     try {
       await onSave(companyId, credentials);
       onClose();
+    } catch (err) {
+      setError(err.response?.data?.error || t('settings_bank_err_connect'));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Modal open={open} onClose={onClose}>
+    <Modal open={open} onClose={onClose} label={t('settings_bank_connect')}>
       <form onSubmit={submit} className="stack" style={{ gap: 14 }}>
         <div className="between">
           <h3 className="h2" style={{ fontSize: 17 }}>{t('settings_bank_connect')}</h3>
-          <button type="button" className="btn ghost icon" onClick={onClose}><Icon name="x" size={16} /></button>
+          <button type="button" className="btn ghost icon row-icon-btn" onClick={onClose} aria-label={t('common_close')}><Icon name="x" size={16} /></button>
         </div>
-        <div className="field">
+        {listFailed ? <LoadError compact title={t('settings_bank_err_companies')} onRetry={loadCompanies} /> : <div className="field">
           <label htmlFor="set-bank-company">{t('settings_bank_company')}</label>
           <select id="set-bank-company" className="select" value={companyId} onChange={e => { setCompanyId(e.target.value); setCredentials({}); }}>
             <optgroup label={t('settings_bank_group_bank')}>
@@ -185,7 +198,7 @@ function BankConnectModal({ open, onClose, onSave }) {
               {companies.filter(c => c.kind === 'card').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </optgroup>
           </select>
-        </div>
+        </div>}
         {company?.loginFields.map(field => (
           <div className="field" key={field}>
             <label htmlFor={`set-bank-${field}`}>{t(`settings_bank_field_${field}`)}</label>
@@ -198,9 +211,10 @@ function BankConnectModal({ open, onClose, onSave }) {
             />
           </div>
         ))}
+        {error && <div className="form-error" role="alert">{error}</div>}
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" className="btn" onClick={onClose}>{t('common_cancel')}</button>
-          <button type="submit" className="btn primary" disabled={saving}>
+          <button type="submit" className="btn primary" disabled={saving || !company}>
             {saving ? t('common_saving') : <><Icon name="check" size={13} /> {t('settings_bank_connect')}</>}
           </button>
         </div>
@@ -274,14 +288,21 @@ function SyncFailureNotice({ failure }) {
 
 function BankSyncCard() {
   const { t } = useI18n();
+  const { hash } = useLocation();
+  const cardRef = useRef(null);
+  // The dashboard's first steps link straight here; the card is below the fold on a phone.
+  useEffect(() => { if (hash === '#bank') cardRef.current?.scrollIntoView({ block: 'start' }); }, [hash]);
   const confirm = useConfirm();
   const [connections, setConnections] = useState([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [toast, setToast] = useState('');
   const pollRef = useRef(null);
 
   const load = useCallback(() => {
-    api.get('/bank-connections').then(res => setConnections(res.data || []));
+    api.get('/bank-connections')
+      .then(res => { setConnections(res.data || []); setLoadFailed(false); })
+      .catch(() => setLoadFailed(true));
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -295,15 +316,11 @@ function BankSyncCard() {
     return () => clearInterval(pollRef.current);
   }, [connections, load]);
 
+  // Rejects on failure: the dialog stays open with the details and shows the reason.
   const connect = async (companyId, credentials) => {
-    try {
-      await api.post('/bank-connections', { companyId, credentials });
-      setToast(t('settings_bank_toast_connected'));
-      load();
-    } catch (err) {
-      setToast(errorToast(err.response?.data?.error || t('settings_bank_err_connect')));
-      throw err;
-    }
+    await api.post('/bank-connections', { companyId, credentials });
+    setToast(t('settings_bank_toast_connected'));
+    load();
   };
 
   const syncNow = async (id) => {
@@ -328,12 +345,13 @@ function BankSyncCard() {
   };
 
   return (
-    <div className="card card-pad-lg" style={{ marginBottom: 20 }}>
+    <div ref={cardRef} id="bank" className="card card-pad-lg" style={{ marginBottom: 20, scrollMarginTop: 72 }}>
       <h3 className="h2" style={{ marginBottom: 4 }}>{t('settings_bank')}</h3>
       <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>{t('settings_bank_sub')}</div>
       <div className="muted-2" style={{ fontSize: 12, marginBottom: 16 }}>{t('settings_bank_card_hint')}</div>
 
-      {connections.length === 0 && (
+      {loadFailed && <LoadError compact title={t('settings_bank_err_load')} onRetry={load} />}
+      {!loadFailed && connections.length === 0 && (
         <div className="muted-2" style={{ fontSize: 13, marginBottom: 16 }}>{t('settings_bank_none')}</div>
       )}
 
@@ -401,12 +419,6 @@ export default function Settings() {
     },
     // The old static "Budget cycle · Monthly" row was replaced by CycleSettingsCard, which
     // makes it a real setting rather than a claim about the 1st of the month.
-    {
-      icon: 'calculator',
-      name: t('settings_avg'),
-      sub: t('settings_avg_sub'),
-      val: <span className="muted">3 mo</span>,
-    },
     {
       icon: theme === 'dark' ? 'moon' : 'sun',
       name: t('settings_theme'),

@@ -1,0 +1,165 @@
+Dr. Unslopovich's treatment
+Verdict: The app now admits when it could not reach the server, instead of telling people they have no savings.
+Scope: every finding in 2026-12-24-1225-whole-app.md. Frontend only: no backend, dependency or navigation change.
+Previous score: 14/24. Not re-scored: the person who made the fixes should not grade them. Run follow-up for a new score.
+
+Fixed
+- Failed loads: Savings, Subscriptions, installments, Categories, Loans, connected accounts and the bank list say what failed and offer Retry. The Dashboard names the parts that did not load.
+- Failed saves: deposit, goal, budget, category, income and bank connection keep the dialog and its values and show an error. Deposit, goal and new-category saves ignore a second tap.
+- Insights: the pace card uses the chart's own curve, so the two agree (both say 74 under on the demo). No invented percentages on a new account.
+- First run: until there is income the Dashboard shows two steps in place of a zero forecast. No comparison with a period that has no data.
+- Access: close and pencil buttons are named, dialogs have labels, pinch zoom works, tour dots are 24x24 and named.
+- Login: the form was up at 0.5 s (3.2 s before). After signing in you land on the page you asked for. A "Forgot your password?" line points to Google.
+- Bundle: pages load on demand and only used icons ship. JS for the first screen (index + money + categories): about 150 KB gzipped, from 314 KB.
+- Period lists start at past and current periods; future ones are grouped under Upcoming. Neutral goal icons, "growing" and the "Variable income" row removed, sparkles replaced, skeletons match the pages.
+
+Behaviour that changed on purpose
+- Clearing a budget on the Dashboard used to save 0, shown as over budget. It now asks for an amount above 0.
+- Saving a budget on the Dashboard closes the drawer with a toast, as Categories already did.
+- Dashboard and Categories share one category drawer; Dashboard and Savings share one set of goal dialogs. record.js --check exits 2 and lists the duplicate handlers and ids this removed. It also lists one of four "/" links, one of three load handlers, one onReload load and one of six setDeleteTarget handlers; these come from the rewritten redirects, retry buttons and lists.
+
+Ask first
+- USD/EUR rows are still counted as shekels.
+- Email password reset does not exist. It needs a backend route and email sending.
+
+Checked
+- 901 of 901 tests; production build; ESLint 27 problems, from 32 before.
+- Running app, real backend, demo data: loads blocked on nine pages; failed deposit, goal, category, budget and income saves; first run on a throwaway account (deleted); login; a triple tap on Deposit recorded once.
+- Sideways scroll: none on nine pages at 320 (Hebrew, dark), 768 and 1920 (English). Contrast: no failures on six pages at 1280, light and dark.
+
+Not checked
+- Performance was not profiled; only file sizes were compared.
+- Google sign-in, bank sync, Telegram, push; a screen reader; 200% zoom; a full keyboard walk; loans with data.
+- Failed deletes and failed goal history were not triggered. No fresh-eyes reviewer was used.
+- Detector: 18 hits (24 before), not re-triaged one by one. The scrim and focus hits were judged false positives in the review.
+
+Rewritten
+- frontend/src/pages/Savings.jsx: hard-coded "Start investing", "No target amount — deposits accumulate indefinitely" and "growing" -> removed
+- frontend/src/pages/Savings.jsx: dialog title "Contribute to — {name}" -> "Add money to {name}" / "Deposit to {name}"
+- frontend/src/context/I18nContext.jsx [en] settings_avg: "Variable income" -> removed
+- frontend/src/context/I18nContext.jsx [en] settings_avg_sub: "Current month total used in P&L forecast" -> removed
+- frontend/src/context/I18nContext.jsx [en] welcome_sync_body: "Connect your bank and credit cards in Settings, and your transactions import themselves once a day with the real merchant name and the real amount.\n\nConnect the cards too, not just the bank — the bank only shows one lump payment per card, not what you actually bought." -> "Connect your bank and credit cards in Settings, and your transactions import themselves twice a day with the real merchant name and the real amount.\n\nConnect the cards too, not just the bank — the bank only shows one lump payment per card, not what you actually bought."
+- frontend/src/context/I18nContext.jsx [en] whatsnew_connect_body: "Go to Settings → Bank & card sync → Connect account, pick your provider, and enter the same details you use on its website.\n\nThe first import reaches about 3 months back and takes a few minutes. After that it refreshes once a day on its own." -> "Go to Settings → Bank & card sync → Connect account, pick your provider, and enter the same details you use on its website.\n\nThe first import reaches about 3 months back and takes a few minutes. After that it refreshes twice a day on its own."
+- frontend/src/context/I18nContext.jsx [en] dash_toast_contribute_err: "Couldn't add money to the goal." -> removed
+- frontend/src/context/I18nContext.jsx [en] dash_toast_goal_err: "Couldn't save the goal." -> removed
+- frontend/src/context/I18nContext.jsx [en] dash_contribute: "Contribute to" -> removed
+- frontend/src/context/I18nContext.jsx [en] dash_new_goal: "New savings goal" -> removed
+- frontend/src/context/I18nContext.jsx [en] sav_toast_contrib: "Contributed" -> removed
+- frontend/src/context/I18nContext.jsx [en] sav_toast_to: "to goal" -> removed
+- frontend/src/context/I18nContext.jsx [en] ins_sub: "Where your money went in" -> "Where your money went in {period}"
+- frontend/src/context/I18nContext.jsx [en] ins_burn_body_pre: "At your current pace, you'll reach your monthly average spend by the" -> removed
+- frontend/src/context/I18nContext.jsx [en] ins_burn_body_post: "." -> removed
+- frontend/src/context/I18nContext.jsx [en] ins_burn_slow: "Consider slowing down." -> removed
+- frontend/src/context/I18nContext.jsx [en] ins_burn_stat: "day" -> removed
+- frontend/src/context/I18nContext.jsx [en] auth_tagline: "Personal Finance OS" -> "Personal finance"
+- frontend/src/context/I18nContext.jsx [en] load_err_body: new -> "Check your connection and try again."
+- frontend/src/context/I18nContext.jsx [en] load_err_stale: new -> "Couldn't refresh, so these figures may be out of date."
+- frontend/src/context/I18nContext.jsx [en] page_err: new -> "This page didn't open."
+- frontend/src/context/I18nContext.jsx [en] err_amount: new -> "Enter an amount above 0."
+- frontend/src/context/I18nContext.jsx [en] period_upcoming: new -> "Upcoming"
+- frontend/src/context/I18nContext.jsx [en] sav_err_load: new -> "Couldn't load your savings goals."
+- frontend/src/context/I18nContext.jsx [en] sav_err_history: new -> "Couldn't load the transfers."
+- frontend/src/context/I18nContext.jsx [en] sav_err_add: new -> "Couldn't add the money. Check your connection and try again."
+- frontend/src/context/I18nContext.jsx [en] sav_add_to: new -> "Add money to {name}"
+- frontend/src/context/I18nContext.jsx [en] sav_deposit_to: new -> "Deposit to {name}"
+- frontend/src/context/I18nContext.jsx [en] sav_inv_eg: new -> "e.g. S&P 500 fund"
+- frontend/src/context/I18nContext.jsx [en] goal_type: new -> "Type"
+- frontend/src/context/I18nContext.jsx [en] goal_err_name: new -> "Enter a name."
+- frontend/src/context/I18nContext.jsx [en] goal_err_target: new -> "Enter a target amount above 0."
+- frontend/src/context/I18nContext.jsx [en] goal_err_save: new -> "Couldn't save the goal. Try again."
+- frontend/src/context/I18nContext.jsx [en] sub_err_load: new -> "Couldn't load your subscriptions."
+- frontend/src/context/I18nContext.jsx [en] inst_err_load: new -> "Couldn't load your installment plans."
+- frontend/src/context/I18nContext.jsx [en] cat_err_load: new -> "Couldn't load your categories."
+- frontend/src/context/I18nContext.jsx [en] cat_err_name: new -> "Enter a name for the category."
+- frontend/src/context/I18nContext.jsx [en] cat_err_budget: new -> "Couldn't save the budget. Try again."
+- frontend/src/context/I18nContext.jsx [en] inc_err_save: new -> "Couldn't save the income. Try again."
+- frontend/src/context/I18nContext.jsx [en] inc_err_del: new -> "Couldn't delete the income. Try again."
+- frontend/src/context/I18nContext.jsx [en] loan_err_del: new -> "Couldn't delete the loan. Try again."
+- frontend/src/context/I18nContext.jsx [en] settings_bank_err_load: new -> "Couldn't load your connected accounts."
+- frontend/src/context/I18nContext.jsx [en] settings_bank_err_companies: new -> "Couldn't load the list of banks and cards."
+- frontend/src/context/I18nContext.jsx [en] bal_title_short: new -> "Account balance"
+- frontend/src/context/I18nContext.jsx [en] dash_err_partial: new -> "Didn't load: {list}."
+- frontend/src/context/I18nContext.jsx [en] dash_trend_err: new -> "The trend needs your transactions, which didn't load."
+- frontend/src/context/I18nContext.jsx [en] first_title: new -> "See what's left to spend"
+- frontend/src/context/I18nContext.jsx [en] first_body: new -> "Once SmartFin knows what comes in, this is where you'll see what's left and how the month should end."
+- frontend/src/context/I18nContext.jsx [en] first_spent: new -> "You've spent {amount} so far."
+- frontend/src/context/I18nContext.jsx [en] first_income: new -> "Add your income"
+- frontend/src/context/I18nContext.jsx [en] first_income_sub: new -> "Your salary, or any other money that came in this month."
+- frontend/src/context/I18nContext.jsx [en] first_bank: new -> "Connect your bank and cards"
+- frontend/src/context/I18nContext.jsx [en] first_bank_sub: new -> "Transactions then import themselves twice a day."
+- frontend/src/context/I18nContext.jsx [en] ins_burn_over: new -> "You've spent {spent} so far, {gap} more than you'd expect by today for a {target} month."
+- frontend/src/context/I18nContext.jsx [en] ins_burn_under: new -> "You've spent {spent} so far, {gap} less than you'd expect by today for a {target} month."
+- frontend/src/context/I18nContext.jsx [en] ins_burn_even: new -> "You've spent {spent} so far, right on pace for a {target} month."
+- frontend/src/context/I18nContext.jsx [en] ins_burn_closed_over: new -> "You spent {spent}, {gap} over the {target} target."
+- frontend/src/context/I18nContext.jsx [en] ins_burn_closed_under: new -> "You spent {spent}, {gap} under the {target} target."
+- frontend/src/context/I18nContext.jsx [en] ins_burn_closed_even: new -> "You spent {spent}, right on target."
+- frontend/src/context/I18nContext.jsx [en] ins_wknd_vs: new -> "vs"
+- frontend/src/context/I18nContext.jsx [en] ins_trend_new: new -> "New"
+- frontend/src/context/I18nContext.jsx [en] ins_mom_sub_none: new -> "All spending this month. A target appears once you set budgets or have a past month to compare with."
+- frontend/src/context/I18nContext.jsx [en] ins_mom_summary_none: new -> "{v} · day {d}/{n}"
+- frontend/src/context/I18nContext.jsx [en] auth_forgot: new -> "Forgot your password?"
+- frontend/src/context/I18nContext.jsx [en] auth_forgot_body: new -> "If you signed up with a Google email address, use Continue with Google below. It opens the same account, no password needed."
+- frontend/src/context/I18nContext.jsx [en] tour_page: new -> "Page {n} of {total}"
+- frontend/src/context/I18nContext.jsx [he] settings_avg: "הכנסות משתנות" -> removed
+- frontend/src/context/I18nContext.jsx [he] settings_avg_sub: "סה\"כ חודש נוכחי בשימוש בתחזית" -> removed
+- frontend/src/context/I18nContext.jsx [he] welcome_sync_body: "חבר את הבנק וכרטיסי האשראי בהגדרות, והעסקאות ייובאו מעצמן פעם ביום עם שם בית העסק האמיתי והסכום האמיתי.\n\nחבר גם את הכרטיסים, לא רק את הבנק — הבנק מציג רק חיוב אחד מרוכז לכל כרטיס, ולא מה באמת קנית." -> "חבר את הבנק וכרטיסי האשראי בהגדרות, והעסקאות ייובאו מעצמן פעמיים ביום עם שם בית העסק האמיתי והסכום האמיתי.\n\nחבר גם את הכרטיסים, לא רק את הבנק — הבנק מציג רק חיוב אחד מרוכז לכל כרטיס, ולא מה באמת קנית."
+- frontend/src/context/I18nContext.jsx [he] whatsnew_connect_body: "היכנסו להגדרות ← סנכרון בנק וכרטיסים ← חיבור חשבון, בחרו את הספק והזינו את אותם פרטים שאתם משתמשים בהם באתר שלו.\n\nהייבוא הראשון חוזר כ-3 חודשים אחורה ולוקח כמה דקות. אחר כך הוא מתעדכן פעם ביום לבד." -> "היכנסו להגדרות ← סנכרון בנק וכרטיסים ← חיבור חשבון, בחרו את הספק והזינו את אותם פרטים שאתם משתמשים בהם באתר שלו.\n\nהייבוא הראשון חוזר כ-3 חודשים אחורה ולוקח כמה דקות. אחר כך הוא מתעדכן פעמיים ביום לבד."
+- frontend/src/context/I18nContext.jsx [he] dash_toast_contribute_err: "לא הצלחנו להוסיף כסף ליעד." -> removed
+- frontend/src/context/I18nContext.jsx [he] dash_toast_goal_err: "לא הצלחנו לשמור את היעד." -> removed
+- frontend/src/context/I18nContext.jsx [he] dash_contribute: "הוסף ל-" -> removed
+- frontend/src/context/I18nContext.jsx [he] dash_new_goal: "יעד חיסכון חדש" -> removed
+- frontend/src/context/I18nContext.jsx [he] sav_toast_contrib: "הופקד סך" -> removed
+- frontend/src/context/I18nContext.jsx [he] sav_toast_to: "ליעד" -> removed
+- frontend/src/context/I18nContext.jsx [he] ins_sub: "לאן הלך הכסף ב" -> "לאן הלך הכסף ב{period}"
+- frontend/src/context/I18nContext.jsx [he] ins_burn_body_pre: "בקצב הנוכחי, תגיע לממוצע ההוצאה החודשי שלך עד יום ה-" -> removed
+- frontend/src/context/I18nContext.jsx [he] ins_burn_body_post: "." -> removed
+- frontend/src/context/I18nContext.jsx [he] ins_burn_slow: "שקול להאט." -> removed
+- frontend/src/context/I18nContext.jsx [he] ins_burn_stat: "יום" -> removed
+- frontend/src/context/I18nContext.jsx [he] load_err_body: new -> "בדוק את החיבור ונסה שוב."
+- frontend/src/context/I18nContext.jsx [he] load_err_stale: new -> "הרענון נכשל, ולכן ייתכן שהנתונים לא מעודכנים."
+- frontend/src/context/I18nContext.jsx [he] page_err: new -> "הדף הזה לא נפתח."
+- frontend/src/context/I18nContext.jsx [he] err_amount: new -> "הזן סכום גדול מ-0."
+- frontend/src/context/I18nContext.jsx [he] period_upcoming: new -> "תקופות הבאות"
+- frontend/src/context/I18nContext.jsx [he] sav_err_load: new -> "לא הצלחנו לטעון את יעדי החיסכון."
+- frontend/src/context/I18nContext.jsx [he] sav_err_history: new -> "לא הצלחנו לטעון את ההפקדות."
+- frontend/src/context/I18nContext.jsx [he] sav_err_add: new -> "לא הצלחנו להוסיף את הכסף. בדוק את החיבור ונסה שוב."
+- frontend/src/context/I18nContext.jsx [he] sav_add_to: new -> "הוספת כסף ל{name}"
+- frontend/src/context/I18nContext.jsx [he] sav_deposit_to: new -> "הפקדה ל{name}"
+- frontend/src/context/I18nContext.jsx [he] sav_inv_eg: new -> "לדוגמה: קרן S&P 500"
+- frontend/src/context/I18nContext.jsx [he] goal_type: new -> "סוג"
+- frontend/src/context/I18nContext.jsx [he] goal_err_name: new -> "הזן שם."
+- frontend/src/context/I18nContext.jsx [he] goal_err_target: new -> "הזן סכום יעד גדול מ-0."
+- frontend/src/context/I18nContext.jsx [he] goal_err_save: new -> "לא הצלחנו לשמור את היעד. נסה שוב."
+- frontend/src/context/I18nContext.jsx [he] sub_err_load: new -> "לא הצלחנו לטעון את המנויים."
+- frontend/src/context/I18nContext.jsx [he] inst_err_load: new -> "לא הצלחנו לטעון את עסקאות התשלומים."
+- frontend/src/context/I18nContext.jsx [he] cat_err_load: new -> "לא הצלחנו לטעון את הקטגוריות."
+- frontend/src/context/I18nContext.jsx [he] cat_err_name: new -> "הזן שם לקטגוריה."
+- frontend/src/context/I18nContext.jsx [he] cat_err_budget: new -> "לא הצלחנו לשמור את התקציב. נסה שוב."
+- frontend/src/context/I18nContext.jsx [he] inc_err_save: new -> "לא הצלחנו לשמור את ההכנסה. נסה שוב."
+- frontend/src/context/I18nContext.jsx [he] inc_err_del: new -> "לא הצלחנו למחוק את ההכנסה. נסה שוב."
+- frontend/src/context/I18nContext.jsx [he] loan_err_del: new -> "לא הצלחנו למחוק את ההלוואה. נסה שוב."
+- frontend/src/context/I18nContext.jsx [he] settings_bank_err_load: new -> "לא הצלחנו לטעון את החשבונות המחוברים."
+- frontend/src/context/I18nContext.jsx [he] settings_bank_err_companies: new -> "לא הצלחנו לטעון את רשימת הבנקים והכרטיסים."
+- frontend/src/context/I18nContext.jsx [he] bal_title_short: new -> "יתרה בחשבון"
+- frontend/src/context/I18nContext.jsx [he] dash_err_partial: new -> "לא נטענו: {list}."
+- frontend/src/context/I18nContext.jsx [he] dash_trend_err: new -> "המגמה מבוססת על העסקאות, והן לא נטענו."
+- frontend/src/context/I18nContext.jsx [he] first_title: new -> "כמה נשאר לך להוציא"
+- frontend/src/context/I18nContext.jsx [he] first_body: new -> "ברגע ש-SmartFin יודע כמה נכנס, כאן תראה כמה נשאר ואיך החודש צפוי להסתיים."
+- frontend/src/context/I18nContext.jsx [he] first_spent: new -> "עד עכשיו הוצאת {amount}."
+- frontend/src/context/I18nContext.jsx [he] first_income: new -> "הוסף את ההכנסה שלך"
+- frontend/src/context/I18nContext.jsx [he] first_income_sub: new -> "המשכורת, או כל כסף אחר שנכנס החודש."
+- frontend/src/context/I18nContext.jsx [he] first_bank: new -> "חבר את הבנק והכרטיסים"
+- frontend/src/context/I18nContext.jsx [he] first_bank_sub: new -> "העסקאות ייובאו מעצמן פעמיים ביום."
+- frontend/src/context/I18nContext.jsx [he] ins_burn_over: new -> "הוצאת עד עכשיו {spent}, שהם {gap} יותר מהצפוי עד היום בחודש של {target}."
+- frontend/src/context/I18nContext.jsx [he] ins_burn_under: new -> "הוצאת עד עכשיו {spent}, שהם {gap} פחות מהצפוי עד היום בחודש של {target}."
+- frontend/src/context/I18nContext.jsx [he] ins_burn_even: new -> "הוצאת עד עכשיו {spent}, בדיוק בקצב של חודש של {target}."
+- frontend/src/context/I18nContext.jsx [he] ins_burn_closed_over: new -> "הוצאת {spent}, שהם {gap} מעל היעד של {target}."
+- frontend/src/context/I18nContext.jsx [he] ins_burn_closed_under: new -> "הוצאת {spent}, שהם {gap} מתחת ליעד של {target}."
+- frontend/src/context/I18nContext.jsx [he] ins_burn_closed_even: new -> "הוצאת {spent}, בדיוק לפי היעד."
+- frontend/src/context/I18nContext.jsx [he] ins_wknd_vs: new -> "לעומת"
+- frontend/src/context/I18nContext.jsx [he] ins_trend_new: new -> "חדש"
+- frontend/src/context/I18nContext.jsx [he] ins_mom_sub_none: new -> "כל ההוצאות החודש. יעד יופיע אחרי שתגדיר תקציבים או שיהיה חודש קודם להשוות אליו."
+- frontend/src/context/I18nContext.jsx [he] ins_mom_summary_none: new -> "{v} · יום {d}/{n}"
+- frontend/src/context/I18nContext.jsx [he] auth_forgot: new -> "שכחת את הסיסמה?"
+- frontend/src/context/I18nContext.jsx [he] auth_forgot_body: new -> "אם נרשמת עם כתובת אימייל של Google, השתמש ב״המשך עם Google״ למטה. זה פותח את אותו חשבון, בלי סיסמה."
+- frontend/src/context/I18nContext.jsx [he] tour_page: new -> "עמוד {n} מתוך {total}"

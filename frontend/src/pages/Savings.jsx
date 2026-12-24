@@ -5,7 +5,8 @@ import Icon from '../components/ui/Icon';
 import Ring from '../components/ui/Ring';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
-import Modal from '../components/ui/Modal';
+import LoadError from '../components/ui/LoadError';
+import { ContributeModal, GoalModal } from '../components/GoalDialogs';
 import Toast from '../components/ui/Toast';
 import { pct } from '../components/ui/ProgressBar';
 import Sk from '../components/ui/Skeleton';
@@ -14,9 +15,6 @@ import { useConfirm } from '../context/ConfirmContext';
 import { errorToast } from '../components/ui/toastTone';
 
 const GOAL_COLORS = ['#6366f1','#10b981','#f472b6','#f59e0b','#fb7185','#22d3ee','#a78bfa','#34d399'];
-const GOAL_ICONS  = ['plane','shield-check','laptop','gem','home','car','graduation-cap','heart','baby','gift','camera','bike'];
-const INV_ICONS   = ['line-chart','trending-up','bar-chart-2','briefcase','globe','zap','layers','database'];
-const INV_COLOR   = '#22d3ee';
 
 // One line per goal: how much goes in each month and when that reaches the target.
 function goalPace(g, t, lang) {
@@ -37,228 +35,37 @@ function calcDue(g, t, lang) {
 }
 
 
-/* -------- Contribute modal -------- */
-function ContributeModal({ open, goal, onClose, onSubmit, t }) {
-  const [amt, setAmt] = useState('');
-  useEffect(() => { if (open) setAmt(''); }, [open]);
-  if (!goal) return null;
-  const isOngoing = goal.is_ongoing;
-  const color = isOngoing ? INV_COLOR : GOAL_COLORS[0];
+/* -------- Transfers into one goal -------- */
+function GoalHistory({ g, t, lang, history, onRetry }) {
   return (
-    <Modal open={open} onClose={onClose}>
-      <form
-        onSubmit={(e) => { e.preventDefault(); const n = parseFloat(amt); if (n > 0) { onSubmit(goal.goal_id, n); onClose(); } }}
-        className="stack"
-        style={{ gap: 14 }}
-      >
-        <div className="between">
-          <div className="row" style={{ gap: 10 }}>
-            <Icon name={isOngoing ? 'line-chart' : 'piggy-bank'} size={18} color={color} />
-            <h3 className="h2" style={{ fontSize: 17 }}>
-              {isOngoing ? t('sav_deposit') : t('dash_contribute')} — {goal.name}
-            </h3>
-          </div>
-          <button type="button" className="btn ghost icon" onClick={onClose}><Icon name="x" size={16} /></button>
-        </div>
-
-        {isOngoing ? (
-          <div style={{
-            background: INV_COLOR + '12', border: `1px solid ${INV_COLOR}30`,
-            borderRadius: 14, padding: '16px 18px', display: 'flex', alignItems: 'center', gap: 14,
-          }}>
-            <div style={{
-              width: 44, height: 44, borderRadius: 12,
-              background: INV_COLOR + '20', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-            }}>
-              <Icon name="trending-up" size={20} color={INV_COLOR} />
-            </div>
-            <div className="stack" style={{ gap: 3 }}>
-              <span className="meta-label">{t('sav_accumulated')}</span>
-              <span className="mono" style={{ fontWeight: 700, fontSize: 22, color: INV_COLOR }} dir="ltr">
-                {fmt(goal.saved_amount)}
+    <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+      {history === 'failed' ? (
+        <LoadError compact title={t('sav_err_history')} onRetry={() => onRetry(g.goal_id)} />
+      ) : !history ? (
+        <div className="stack" style={{ gap: 6 }}><Sk height={14} /><Sk height={14} width="80%" /></div>
+      ) : history.length ? (
+        <div className="stack" style={{ gap: 6 }}>
+          {history.map(h => (
+            <div key={h.expense_id} className="between" style={{ fontSize: 13 }}>
+              <span className="muted">
+                {new Date(h.created_at).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { day: '2-digit', month: 'short', year: 'numeric' })}
               </span>
-              {goal.monthly_allocation > 0 && (
-                <span style={{ fontSize: 12, color: 'var(--text-2)' }} dir="ltr">
-                  {fmt(goal.monthly_allocation)}/{t('sav_this_mo')}
-                </span>
-              )}
+              <span className="mono tnum" style={{ fontWeight: 600 }} dir="ltr">+{fmt(h.amount)}</span>
             </div>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <Ring value={goal.saved_amount} max={goal.target_amount} color={color} size={120} stroke={10} />
-          </div>
-        )}
-
-        {!isOngoing && (
-          <div className="muted" style={{ textAlign: 'center', fontSize: 13 }} dir="ltr">
-            {fmt(goal.saved_amount)} / {fmt(goal.target_amount)} ({goal.pct_complete}%)
-          </div>
-        )}
-
-        <div className="field">
-          <label htmlFor="sav-dash-amt-add">{t('dash_amt_add')}</label>
-          <input id="sav-dash-amt-add" className="input mono" type="number" step="0.01" min="0.01" inputMode="decimal" autoFocus value={amt}
-            onChange={(e) => setAmt(e.target.value)} placeholder="500" />
-        </div>
-        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} dir="ltr">
-          {[100, 250, 500, 1000].map(v => (
-            <button type="button" key={v} className="btn ghost" style={{ height: 30, fontSize: 12 }} onClick={() => setAmt(String(v))}>
-              +₪{v}
-            </button>
           ))}
         </div>
-        <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
-          <button type="button" className="btn" onClick={onClose}>{t('common_cancel')}</button>
-          <button type="submit" className="btn primary">
-            <Icon name="plus" size={13} />
-            {isOngoing ? t('sav_deposit') : t('dash_add_goal')}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-/* -------- Goal / Investment modal -------- */
-function GoalModal({ open, goal, onClose, onSave, t }) {
-  const [isOngoing, setIsOngoing] = useState(false);
-  const [name, setName]   = useState('');
-  const [target, setTarget] = useState('');
-  const [alloc, setAlloc]   = useState('');
-
-  useEffect(() => {
-    if (open) {
-      const ongoing = goal ? Boolean(goal.is_ongoing) : false;
-      setIsOngoing(ongoing);
-      setName(goal ? goal.name : '');
-      setTarget(goal && !goal.is_ongoing ? String(goal.target_amount ?? '') : '');
-      setAlloc(goal ? String(goal.monthly_allocation ?? '') : '');
-    }
-  }, [open, goal]);
-
-  const submit = async (e) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    if (!isOngoing && (!parseFloat(target) || parseFloat(target) <= 0)) return;
-    await onSave({
-      goal_id: goal?.goal_id,
-      name: name.trim(),
-      target_amount: isOngoing ? null : parseFloat(target),
-      monthly_allocation: parseFloat(alloc) || 0,
-      is_ongoing: isOngoing,
-    });
-    onClose();
-  };
-
-  const accentColor = isOngoing ? INV_COLOR : 'var(--emerald)';
-
-  return (
-    <Modal open={open} onClose={onClose}>
-      <form onSubmit={submit} className="stack" style={{ gap: 16 }}>
-        <div className="between">
-          <h3 className="h2" style={{ fontSize: 17 }}>
-            {goal ? t('dash_edit_goal') : t('sav_new')}
-          </h3>
-          <button type="button" className="btn ghost icon" onClick={onClose}><Icon name="x" size={16} /></button>
-        </div>
-
-        {/* Segmented type toggle */}
-        <div style={{
-          display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8,
-          padding: 4, background: 'var(--input-bg)',
-          border: '1px solid var(--line-2)', borderRadius: 12,
-        }}>
-          {[
-            { ongoing: false, label: t('sav_type_goal'), sub: t('sav_type_goal_sub'), icon: 'target' },
-            { ongoing: true,  label: t('sav_type_inv'),  sub: t('sav_type_inv_sub'), icon: 'line-chart' },
-          ].map(opt => {
-            const active = isOngoing === opt.ongoing;
-            const tone   = opt.ongoing ? INV_COLOR : 'var(--emerald)';
-            return (
-              <button
-                key={String(opt.ongoing)}
-                type="button"
-                onClick={() => setIsOngoing(opt.ongoing)}
-                style={{
-                  display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
-                  padding: '10px 8px', borderRadius: 9, border: 'none', cursor: 'pointer',
-                  background: active ? 'var(--card)' : 'transparent',
-                  boxShadow: active ? 'var(--shadow-card)' : 'none',
-                  transition: 'background .15s',
-                  borderBottom: active ? `2.5px solid ${tone}` : '2.5px solid transparent',
-                }}
-              >
-                <Icon name={opt.icon} size={16} color={active ? tone : 'var(--text-3)'} />
-                <span style={{ fontSize: 12.5, fontWeight: 600, color: active ? 'var(--text-0)' : 'var(--text-2)' }}>
-                  {opt.label}
-                </span>
-                <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{opt.sub}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="field">
-          <label htmlFor="sav-dash-goal-name">{t('dash_goal_name')}</label>
-          <input id="sav-dash-goal-name"
-            className="input" autoFocus value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={isOngoing ? 'e.g. S&P 500 — IBKR' : t('dash_goal_eg')}
-            style={{ borderColor: name ? accentColor : undefined }}
-          />
-        </div>
-
-        {!isOngoing && (
-          <div className="field">
-            <label htmlFor="sav-dash-target-amt">{t('dash_target_amt')}</label>
-            <input id="sav-dash-target-amt" className="input mono" type="number" step="100" value={target}
-              onChange={(e) => setTarget(e.target.value)} placeholder="10000" />
-          </div>
-        )}
-
-        <div className="field">
-          <label htmlFor="sav-alloc">{isOngoing ? t('sav_monthly_dep') : t('dash_mo_alloc')}</label>
-          <input id="sav-alloc" className="input mono" type="number" step="50" value={alloc}
-            onChange={(e) => setAlloc(e.target.value)}
-            placeholder={isOngoing ? '500' : '0'} />
-          {isOngoing && (
-            <span style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>
-              No target amount — deposits accumulate indefinitely
-            </span>
-          )}
-        </div>
-
-        <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
-          <button type="button" className="btn" onClick={onClose}>{t('common_cancel')}</button>
-          <button
-            type="submit" className="btn primary"
-            style={{ background: isOngoing ? INV_COLOR : undefined }}
-          >
-            <Icon name="check" size={13} />
-            {goal ? t('common_save') : (isOngoing ? 'Start investing' : t('common_create'))}
-          </button>
-        </div>
-      </form>
-    </Modal>
+      ) : (
+        <span className="muted" style={{ fontSize: 13 }}>{t('sav_no_history')}</span>
+      )}
+    </div>
   );
 }
 
 /* -------- Investment card -------- */
-function InvestmentCard({ g, idx, t, lang, onContribute, onEdit, onDelete, historyOpen, historyLoading, history, onToggleHistory }) {
-  const icon  = INV_ICONS[idx % INV_ICONS.length];
+function InvestmentCard({ g, t, lang, onContribute, onEdit, onDelete, historyOpen, history, onToggleHistory, onLoadHistory }) {
   return (
     <div className="card card-pad-lg">
-      <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-        {/* Icon tile */}
-        <div style={{
-          width: 52, height: 52, borderRadius: 14, flexShrink: 0,
-          background: INV_COLOR + '18', border: `1px solid ${INV_COLOR}30`,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-        }}>
-          <Icon name={icon} size={22} color={INV_COLOR} />
-        </div>
-
+      <div style={{ display: 'flex' }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="between" style={{ marginBottom: 8 }}>
             <div className="row" style={{ gap: 7, minWidth: 0 }}>
@@ -289,14 +96,6 @@ function InvestmentCard({ g, idx, t, lang, onContribute, onEdit, onDelete, histo
                   {t('sav_amount_month').replace('{amount}', fmt(g.monthly_allocation))}
                 </span>
               )}
-              <span style={{
-                display: 'inline-flex', alignItems: 'center', gap: 4,
-                height: 20, padding: '0 7px', borderRadius: 999,
-                background: 'var(--emerald-soft)', color: 'var(--emerald)',
-                fontSize: 12, fontWeight: 600,
-              }}>
-                <Icon name="trending-up" size={10} /> growing
-              </span>
             </div>
             <div className="row" style={{ gap: 2 }}>
               <button className="btn ghost icon row-icon-btn" style={{ color: 'var(--text-2)' }}
@@ -320,34 +119,14 @@ function InvestmentCard({ g, idx, t, lang, onContribute, onEdit, onDelete, histo
         </div>
       </div>
 
-      {historyOpen && (
-        <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
-          {historyLoading ? (
-            <div className="stack" style={{ gap: 6 }}><Sk height={14} /><Sk height={14} width="80%" /></div>
-          ) : (history?.length ? (
-            <div className="stack" style={{ gap: 6 }}>
-              {history.map(h => (
-                <div key={h.expense_id} className="between" style={{ fontSize: 12 }}>
-                  <span className="muted">
-                    {new Date(h.created_at).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { day: '2-digit', month: 'short', year: 'numeric' })}
-                  </span>
-                  <span className="mono" style={{ fontWeight: 600, color: INV_COLOR }} dir="ltr">+{fmt(h.amount)}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <span className="muted-2" style={{ fontSize: 12 }}>{t('sav_no_history')}</span>
-          ))}
-        </div>
-      )}
+      {historyOpen && <GoalHistory g={g} t={t} lang={lang} history={history} onRetry={onLoadHistory} />}
     </div>
   );
 }
 
 /* -------- Target goal card -------- */
-function GoalCard({ g, idx, t, lang, onContribute, onEdit, onDelete, historyOpen, historyLoading, history, onToggleHistory }) {
+function GoalCard({ g, idx, t, lang, onContribute, onEdit, onDelete, historyOpen, history, onToggleHistory, onLoadHistory }) {
   const color = GOAL_COLORS[idx % GOAL_COLORS.length];
-  const icon  = GOAL_ICONS[idx % GOAL_ICONS.length];
   const p     = pct(g.saved_amount, g.target_amount || 1);
   return (
     <div className="card card-pad-lg">
@@ -357,7 +136,6 @@ function GoalCard({ g, idx, t, lang, onContribute, onEdit, onDelete, historyOpen
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="between" style={{ marginBottom: 6, flexWrap: 'wrap', gap: 8 }}>
             <div className="row" style={{ gap: 7, minWidth: 0, flex: '1 1 140px' }}>
-              <Icon name={icon} size={14} color={color} />
               <span style={{ fontWeight: 700, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {g.name}
               </span>
@@ -398,26 +176,7 @@ function GoalCard({ g, idx, t, lang, onContribute, onEdit, onDelete, historyOpen
         </div>
       </div>
 
-      {historyOpen && (
-        <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
-          {historyLoading ? (
-            <div className="stack" style={{ gap: 6 }}><Sk height={14} /><Sk height={14} width="80%" /></div>
-          ) : (history?.length ? (
-            <div className="stack" style={{ gap: 6 }}>
-              {history.map(h => (
-                <div key={h.expense_id} className="between" style={{ fontSize: 12 }}>
-                  <span className="muted">
-                    {new Date(h.created_at).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { day: '2-digit', month: 'short', year: 'numeric' })}
-                  </span>
-                  <span className="mono" style={{ fontWeight: 600, color }} dir="ltr">+{fmt(h.amount)}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <span className="muted-2" style={{ fontSize: 12 }}>{t('sav_no_history')}</span>
-          ))}
-        </div>
-      )}
+      {historyOpen && <GoalHistory g={g} t={t} lang={lang} history={history} onRetry={onLoadHistory} />}
     </div>
   );
 }
@@ -435,25 +194,31 @@ export default function Savings() {
   const [toast, setToast]               = useState('');
   const [historyOpen, setHistoryOpen]   = useState({});
   const [history, setHistory]           = useState({});
-  const [historyLoading, setHistoryLoading] = useState({});
+  const [loadFailed, setLoadFailed]     = useState(false);
+
+  // undefined while loading, 'failed' when the request did, otherwise the list. A failure must
+  // not turn into an empty list: "No transfers yet" is a claim about the money.
+  const loadHistory = (goalId) => {
+    setHistory(h => ({ ...h, [goalId]: undefined }));
+    api.get(`/savings/${goalId}/history`)
+      .then(r => setHistory(h => ({ ...h, [goalId]: r.data })))
+      .catch(() => setHistory(h => ({ ...h, [goalId]: 'failed' })));
+  };
 
   const toggleHistory = (goalId) => {
-    setHistoryOpen(prev => {
-      const next = { ...prev, [goalId]: !prev[goalId] };
-      if (next[goalId] && history[goalId] === undefined) {
-        setHistoryLoading(l => ({ ...l, [goalId]: true }));
-        api.get(`/savings/${goalId}/history`)
-          .then(r => setHistory(h => ({ ...h, [goalId]: r.data })))
-          .catch(() => setHistory(h => ({ ...h, [goalId]: [] })))
-          .finally(() => setHistoryLoading(l => ({ ...l, [goalId]: false })));
-      }
-      return next;
-    });
+    const opening = !historyOpen[goalId];
+    setHistoryOpen(prev => ({ ...prev, [goalId]: opening }));
+    if (opening && !Array.isArray(history[goalId])) loadHistory(goalId);
   };
 
   const load = useCallback(() => {
-    api.get('/savings').then(r => setGoals(r.data)).finally(() => setLoading(false));
+    api.get('/savings')
+      .then(r => { setGoals(r.data); setLoadFailed(false); })
+      .catch(() => setLoadFailed(true))
+      .finally(() => setLoading(false));
   }, []);
+
+  const retry = () => { if (!goals.length) setLoading(true); load(); };
 
   useEffect(() => { load(); }, [load]);
 
@@ -465,17 +230,13 @@ export default function Savings() {
   const totalInvested = ongoingInvs.reduce((s, g) => s + g.saved_amount, 0);
   const monthlyInv    = ongoingInvs.reduce((s, g) => s + g.monthly_allocation, 0);
 
+  // Both reject on failure; the dialogs stay open and report it (see GoalDialogs).
   const handleContribute = async (goalId, amount) => {
     await api.post(`/savings/${goalId}/deposit`, { amount });
     const g = goals.find(x => x.goal_id === goalId);
-    setToast(`${g?.is_ongoing ? t('sav_deposit') : t('sav_toast_contrib')} ${fmt(amount)} ${t('sav_toast_to')}`);
-    setHistory(h => { const n = { ...h }; delete n[goalId]; return n; });
-    if (historyOpen[goalId]) {
-      setHistoryLoading(l => ({ ...l, [goalId]: true }));
-      api.get(`/savings/${goalId}/history`)
-        .then(r => setHistory(h => ({ ...h, [goalId]: r.data })))
-        .finally(() => setHistoryLoading(l => ({ ...l, [goalId]: false })));
-    }
+    setToast(t('dash_toast_contributed').replace('{amount}', () => fmt(amount)).replace('{name}', () => g?.name || ''));
+    if (historyOpen[goalId]) loadHistory(goalId);
+    else setHistory(h => ({ ...h, [goalId]: undefined }));
     load();
   };
 
@@ -514,7 +275,7 @@ export default function Savings() {
     <div className="view-enter">
       <Sk width="40%" height={28} style={{ marginBottom: 8 }} />
       <Sk width="55%" height={13} style={{ marginBottom: 24 }} />
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12, marginBottom: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, marginBottom: 16 }}>
         <div className="card card-pad-lg" style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
           <Sk width={100} height={100} radius={50} />
           <div className="stack" style={{ gap: 8, flex: 1 }}>
@@ -522,11 +283,6 @@ export default function Savings() {
             <Sk width="60%" height={32} />
             <Sk width="35%" height={12} />
           </div>
-        </div>
-        <div className="card card-pad-lg">
-          <Sk width="50%" height={11} style={{ marginBottom: 10 }} />
-          <Sk width="70%" height={32} style={{ marginBottom: 6 }} />
-          <Sk width="40%" height={12} />
         </div>
       </div>
       <div className="stack" style={{ gap: 10 }}>
@@ -557,6 +313,8 @@ export default function Savings() {
           </button>
         }
       />
+
+      {loadFailed && goals.length > 0 && <LoadError stale title={t('load_err_stale')} onRetry={retry} />}
 
       {/* Hero cards */}
       {goals.length > 0 && (
@@ -620,7 +378,9 @@ export default function Savings() {
         </div>
       )}
 
-      {goals.length === 0 ? (
+      {goals.length === 0 && loadFailed ? (
+        <div className="card"><LoadError title={t('sav_err_load')} onRetry={retry} /></div>
+      ) : goals.length === 0 ? (
         <EmptyState icon="piggy-bank" title={t('sav_none_title')} body={t('sav_no_goals')}
           action={<button className="btn primary" onClick={() => { setEditGoal(null); setNewOpen(true); }}>
             <Icon name="plus" size={13} /> {t('sav_new')}
@@ -644,9 +404,9 @@ export default function Savings() {
                   onEdit={openEdit}
                   onDelete={handleDelete}
                   historyOpen={historyOpen[g.goal_id]}
-                  historyLoading={historyLoading[g.goal_id]}
                   history={history[g.goal_id]}
                   onToggleHistory={toggleHistory}
+                  onLoadHistory={loadHistory}
                 />
               ))}
             </>
@@ -658,17 +418,17 @@ export default function Savings() {
               <span className="meta-label" style={{ display: 'block', marginBottom: 2, marginTop: bothTypes ? 10 : 4 }}>
                 <Icon name="line-chart" size={11} /> {t('sav_section_inv')}
               </span>
-              {ongoingInvs.map((g, i) => (
+              {ongoingInvs.map((g) => (
                 <InvestmentCard
                   key={g.goal_id}
-                  g={g} idx={i} t={t} lang={lang}
+                  g={g} t={t} lang={lang}
                   onContribute={openContribute}
                   onEdit={openEdit}
                   onDelete={handleDelete}
                   historyOpen={historyOpen[g.goal_id]}
-                  historyLoading={historyLoading[g.goal_id]}
                   history={history[g.goal_id]}
                   onToggleHistory={toggleHistory}
+                  onLoadHistory={loadHistory}
                 />
               ))}
             </>
@@ -682,14 +442,12 @@ export default function Savings() {
         goal={contributeGoal}
         onClose={() => setContributeOpen(false)}
         onSubmit={handleContribute}
-        t={t}
       />
       <GoalModal
         open={newOpen}
         goal={editGoal}
         onClose={() => setNewOpen(false)}
         onSave={handleSaveGoal}
-        t={t}
       />
       <Toast msg={toast} onDone={() => setToast('')} />
     </div>

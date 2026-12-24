@@ -6,8 +6,9 @@ import ProgressBar, { pct, tone } from '../components/ui/ProgressBar';
 import Ring from '../components/ui/Ring';
 import Sparkline from '../components/ui/Sparkline';
 import PageHeader from '../components/ui/PageHeader';
-import Modal from '../components/ui/Modal';
-import Drawer from '../components/ui/Drawer';
+import CategoryDrawer from '../components/CategoryDrawer';
+import { ContributeModal, GoalModal } from '../components/GoalDialogs';
+import LoadError from '../components/ui/LoadError';
 import Toast from '../components/ui/Toast';
 import { errorToast } from '../components/ui/toastTone';
 import Sk from '../components/ui/Skeleton';
@@ -89,150 +90,17 @@ function CategoryCard({ budget, color, icon, onOpen }) {
   );
 }
 
-/* -------- Category drawer -------- */
-function CategoryDrawer({ budget, color, icon, expenses, onClose, onReload }) {
-  const { lang, t } = useI18n();
-  const [editing, setEditing] = useState(false);
-  const [limitVal, setLimitVal] = useState('');
-  const [carryOver, setCarryOver] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (budget) {
-      setLimitVal(budget.monthly_limit != null ? String(budget.monthly_limit) : '');
-      setCarryOver(!!budget.carry_over);
-      setEditing(false);
-    }
-  }, [budget]);
-
-  if (!budget) return null;
-  const catExpenses = expenses.filter(e => e.category_name === budget.category);
-  const p = pct(budget.spent, budget.effective_limit);
-  const hasLimit = !budget.no_budget && budget.effective_limit != null;
-
-  async function saveBudget(e) {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      await api.post('/budgets', {
-        category_id: budget.category_id,
-        monthly_limit: Number(limitVal),
-        carry_over: carryOver,
-      });
-      setEditing(false);
-      onReload();
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Drawer open={!!budget} onClose={onClose}>
-      <div className="between" style={{ padding: '18px 20px', borderBottom: '1px solid var(--line)' }}>
-        <div className="row" style={{ gap: 12 }}>
-          <div className="cat-icon" style={{ color }}>
-            <Icon name={icon} size={18} />
-          </div>
-          <div className="stack">
-            <span style={{ fontWeight: 700, fontSize: 16 }}>{t(budget.category) || budget.category}</span>
-            <span className="muted" style={{ fontSize: 12 }}>{catExpenses.length} {t('dash_tx_month')}</span>
-          </div>
-        </div>
-        <button className="btn ghost icon" onClick={onClose}><Icon name="x" size={16} /></button>
-      </div>
-      <div style={{ padding: 20, overflow: 'auto', flex: 1 }}>
-        <div className="card card-pad" style={{ marginBottom: 16 }}>
-          {editing ? (
-            <form onSubmit={saveBudget} className="stack" style={{ gap: 12 }}>
-              <div className="between">
-                <span style={{ fontWeight: 600, fontSize: 14 }}>{t('dash_set_budget')}</span>
-                <button type="button" className="btn ghost icon" onClick={() => setEditing(false)}><Icon name="x" size={14} /></button>
-              </div>
-              <div className="field">
-                <label htmlFor="dash-dash-monthly-limit">{t('dash_monthly_limit')}</label>
-                <input id="dash-dash-monthly-limit" className="input mono" type="number" step="1" min="1" autoFocus
-                  value={limitVal} onChange={e => setLimitVal(e.target.value)} placeholder="2000" />
-              </div>
-              <label className="row" style={{ gap: 8, cursor: 'pointer', fontSize: 13 }}>
-                <input type="checkbox" checked={carryOver} onChange={e => setCarryOver(e.target.checked)} />
-                <span className="muted">{t('dash_roll_balance')}</span>
-              </label>
-              <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
-                <button type="button" className="btn" onClick={() => setEditing(false)}>{t('common_cancel')}</button>
-                <button type="submit" className="btn primary" disabled={saving}>
-                  <Icon name="check" size={13} /> {saving ? t('common_saving') : t('common_save')}
-                </button>
-              </div>
-            </form>
-          ) : (
-            <>
-              <div className="between" style={{ marginBottom: hasLimit ? 10 : 0 }}>
-                <span className="mono tnum" style={{ fontWeight: 700, fontSize: 22 }}>{fmt(budget.spent)}</span>
-                <div className="row" style={{ gap: 8 }}>
-                  {hasLimit && <span className="mono muted">/ {fmt(budget.effective_limit)}</span>}
-                  <button className="btn ghost icon" style={{ width: 28, height: 28 }} onClick={() => setEditing(true)}>
-                    <Icon name="pencil" size={13} color="var(--text-3)" />
-                  </button>
-                </div>
-              </div>
-              {hasLimit && (
-                <>
-                  <ProgressBar value={budget.spent} max={budget.effective_limit} height={8} />
-                  <div className="between" style={{ marginTop: 10 }}>
-                    <span className="muted" style={{ fontSize: 12 }}>{Math.round(p)}% {t('dash_pct_used')}</span>
-                    <span className="mono" style={{ fontSize: 12, color: budget.spent > budget.effective_limit ? 'var(--rose)' : 'var(--emerald)' }}>
-                      {budget.spent > budget.effective_limit
-                        ? `${t('dash_over_by')} ${fmt(budget.spent - budget.effective_limit)}`
-                        : `${fmt(budget.remaining)} ${t('dash_left')}`}
-                    </span>
-                  </div>
-                  {budget.carry_over && (
-                    <div className="row" style={{ marginTop: 10, gap: 8 }}>
-                      <span className="chip amb"><Icon name="arrow-right" size={10} /> {t('dash_carry_over')}</span>
-                      {budget.carried_in > 0 && <span className="muted" style={{ fontSize: 12 }}>+{fmt(budget.carried_in)} {t('dash_rolled_in')}</span>}
-                    </div>
-                  )}
-                </>
-              )}
-              {!hasLimit && (
-                <button className="btn ghost" style={{ marginTop: 8, width: '100%', justifyContent: 'center', gap: 6 }}
-                  onClick={() => setEditing(true)}>
-                  <Icon name="plus" size={13} /> {t('dash_set_limit')}
-                </button>
-              )}
-            </>
-          )}
-        </div>
-        <div className="meta-label" style={{ marginBottom: 10 }}>{t('dash_transactions')}</div>
-        {catExpenses.length === 0
-          ? <div className="muted" style={{ fontSize: 13 }}>{t('dash_no_tx_cat')}</div>
-          : catExpenses.map(e => (
-            <div key={e.expense_id} className="between" style={{ padding: '12px 0', borderBottom: '1px solid var(--row-divider)' }}>
-              <div className="stack">
-                <span style={{ fontSize: 13.5, fontWeight: 500 }}>{t(e.description || e.category_name) || (e.description || e.category_name)}</span>
-                <span className="muted-2" style={{ fontSize: 12 }}>{formatDate(e.created_at, lang)}</span>
-              </div>
-              <span className="mono tnum" style={{ fontWeight: 600 }} dir="ltr">−{fmt(e.amount)}</span>
-            </div>
-          ))
-        }
-      </div>
-    </Drawer>
-  );
-}
-
 /* -------- Savings card -------- */
 const GOAL_COLORS = ['#6366f1', '#10b981', '#f472b6', '#f59e0b', '#fb7185', '#22d3ee'];
-const GOAL_ICONS = ['plane', 'shield-check', 'laptop', 'gem', 'home', 'car', 'graduation-cap', 'heart', 'baby', 'gift'];
 
-function SavingsCard({ goals, onContribute, onEdit, onNew }) {
+function SavingsCard({ goals, failed, onRetry, onContribute, onEdit, onNew }) {
   const { t } = useI18n();
   return (
     <div className="card card-pad-lg">
       <div className="between" style={{ marginBottom: 16 }}>
         <h3 className="h2">{t('dash_savings_goals')}</h3>
         <div className="row" style={{ gap: 8 }}>
-          <span className="chip idg"><Icon name="piggy-bank" size={11} /> {goals.length === 1 ? t('dash_active_one') : `${goals.length} ${t('dash_active')}`}</span>
+          {!(failed && goals.length === 0) && <span className="chip idg"><Icon name="piggy-bank" size={11} /> {goals.length === 1 ? t('dash_active_one') : `${goals.length} ${t('dash_active')}`}</span>}
           <button className="btn ghost" style={{ height: 26, fontSize: 12, padding: '0 10px' }} onClick={onNew}>
             <Icon name="plus" size={12} /> {t('common_new')}
           </button>
@@ -241,22 +109,22 @@ function SavingsCard({ goals, onContribute, onEdit, onNew }) {
       <div>
         {goals.map((g, i) => {
           const color = GOAL_COLORS[i % GOAL_COLORS.length];
-          const icon = GOAL_ICONS[i % GOAL_ICONS.length];
           const p = pct(g.saved_amount, g.target_amount);
           return (
             <div key={g.goal_id} className="goal">
-              <Ring value={g.saved_amount} max={g.target_amount} color={color} size={64} stroke={7} label={`${Math.round(p)}%`} />
+              {g.is_ongoing
+                ? <div className="cat-icon" style={{ width: 64, height: 64, color: 'var(--text-2)' }}><Icon name="line-chart" size={22} /></div>
+                : <Ring value={g.saved_amount} max={g.target_amount} color={color} size={64} stroke={7} label={`${Math.round(p)}%`} />}
               <div className="stack" style={{ gap: 6, minWidth: 0 }}>
                 <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                  <Icon name={icon} size={14} color={color} />
                   <span className="clamp-2" style={{ fontWeight: 600, fontSize: 14 }} title={g.name}>{g.name}</span>
                 </div>
                 <span className="mono tnum" style={{ fontWeight: 600, fontSize: 13 }}>
-                  {fmt(g.saved_amount)} <span className="muted" style={{ fontWeight: 400 }}>/ {fmt(g.target_amount)}</span>
+                  {fmt(g.saved_amount)} {!g.is_ongoing && <span className="muted" style={{ fontWeight: 400 }}>/ {fmt(g.target_amount)}</span>}
                 </span>
-                <div className="pb-track" style={{ height: 4 }}>
+                {!g.is_ongoing && <div className="pb-track" style={{ height: 4 }}>
                   <div className="pb-fill" style={{ width: Math.min(100, p) + '%', background: color }} />
-                </div>
+                </div>}
                 <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
                   <button className="btn ghost icon row-icon-btn" style={{ color: 'var(--text-2)' }} onClick={() => onEdit(g)}
                     title={t('common_edit')} aria-label={`${t('common_edit')}: ${g.name}`}>
@@ -271,56 +139,17 @@ function SavingsCard({ goals, onContribute, onEdit, onNew }) {
             </div>
           );
         })}
-        {goals.length === 0 && <div className="muted" style={{ fontSize: 13 }}>{t('dash_no_goals')}</div>}
+        {goals.length === 0 && (failed
+          ? <LoadError compact title={t('sav_err_load')} onRetry={onRetry} />
+          : <div className="muted" style={{ fontSize: 13 }}>{t('dash_no_goals')}</div>)}
       </div>
     </div>
   );
 }
 
-/* -------- Contribute modal -------- */
-function ContributeModal({ open, goal, onClose, onSubmit }) {
-  const { t } = useI18n();
-  const [amt, setAmt] = useState('');
-  useEffect(() => { if (open) setAmt(''); }, [open]);
-  if (!goal) return null;
-  const color = GOAL_COLORS[0];
-  return (
-    <Modal open={open} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); const n = parseFloat(amt); if (n > 0) { onSubmit(goal.goal_id, n); onClose(); } }} className="stack" style={{ gap: 14 }}>
-        <div className="between">
-          <div className="row" style={{ gap: 10 }}>
-            <Icon name="piggy-bank" size={18} color={color} />
-            <h3 className="h2" style={{ fontSize: 17 }}>{t('dash_contribute')} {goal.name}</h3>
-          </div>
-          <button type="button" className="btn ghost icon" onClick={onClose}><Icon name="x" size={16} /></button>
-        </div>
-        <Ring value={goal.saved_amount} max={goal.target_amount} color={color} size={120} stroke={10} />
-        <div className="muted" style={{ textAlign: 'center', fontSize: 13 }}>
-          <bdi dir="ltr">{fmt(goal.saved_amount)} / {fmt(goal.target_amount)}</bdi> ({Math.round(pct(goal.saved_amount, goal.target_amount))}%)
-        </div>
-        <div className="field">
-          <label htmlFor="dash-dash-amt-add">{t('dash_amt_add')}</label>
-          <input id="dash-dash-amt-add" className="input mono" type="number" step="0.01" min="0.01" inputMode="decimal" autoFocus value={amt} onChange={(e) => setAmt(e.target.value)} placeholder="500" />
-        </div>
-        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          {[100, 250, 500, 1000].map(v => (
-            <button type="button" key={v} className="btn ghost" style={{ height: 30, fontSize: 12 }} onClick={() => setAmt(String(v))}>
-              +₪{v}
-            </button>
-          ))}
-        </div>
-        <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
-          <button type="button" className="btn" onClick={onClose}>{t('common_cancel')}</button>
-          <button type="submit" className="btn primary"><Icon name="plus" size={13} /> {t('dash_add_goal')}</button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 /* -------- Subscriptions mini card -------- */
 const SUB_ICONS_MAP = {
-  spotify: 'music-2', apple: 'apple', netflix: 'clapperboard', youtube: 'youtube',
+  spotify: 'music-2', apple: 'apple', netflix: 'clapperboard', youtube: 'clapperboard',
   icloud: 'cloud', google: 'cloud', dropbox: 'cloud', notion: 'notebook-pen',
   gym: 'dumbbell', fitness: 'dumbbell', domain: 'globe', hosting: 'server',
   phone: 'smartphone', mobile: 'smartphone', amazon: 'shopping-bag',
@@ -340,7 +169,7 @@ function ordinal(d) {
   return d + (s[(v - 20) % 10] || s[v] || s[0]);
 }
 
-function SubscriptionsMini({ subs, onTogglePause }) {
+function SubscriptionsMini({ subs, failed, onRetry, onTogglePause }) {
   const { lang, t } = useI18n();
   const activeSubs = subs.filter(s => !s.paused);
   const total = activeSubs.reduce((s, x) => s + x.amount, 0);
@@ -349,9 +178,9 @@ function SubscriptionsMini({ subs, onTogglePause }) {
       <div className="between" style={{ marginBottom: 14 }}>
         <div className="stack">
           <h3 className="h2">{t('nav_subscriptions')}</h3>
-          <span className="muted" style={{ fontSize: 12 }}>{activeSubs.length === 1 ? t('dash_active_mo_one') : `${activeSubs.length} ${t('dash_active_mo')}`}</span>
+          {!(failed && subs.length === 0) && <span className="muted" style={{ fontSize: 12 }}>{activeSubs.length === 1 ? t('dash_active_mo_one') : `${activeSubs.length} ${t('dash_active_mo')}`}</span>}
         </div>
-        <span className="chip idg"><Icon name="repeat" size={11} /> {fmt(total, 0)}{t('dash_mo')}</span>
+        {!(failed && subs.length === 0) && <span className="chip idg"><Icon name="repeat" size={11} /> {fmt(total, 0)}{t('dash_mo')}</span>}
       </div>
       <div style={{ flex: 1 }}>
         {subs.slice(0, 5).map(s => (
@@ -379,7 +208,9 @@ function SubscriptionsMini({ subs, onTogglePause }) {
             </button>
           </div>
         ))}
-        {subs.length === 0 && <div className="muted" style={{ fontSize: 13 }}>{t('dash_no_subs')}</div>}
+        {subs.length === 0 && (failed
+          ? <LoadError compact title={t('sub_err_load')} onRetry={onRetry} />
+          : <div className="muted" style={{ fontSize: 13 }}>{t('dash_no_subs')}</div>)}
       </div>
     </div>
   );
@@ -474,7 +305,7 @@ function RecurringCard({ recurring, aheadThisCycle }) {
 }
 
 /* -------- Transactions table -------- */
-function TransactionsTable({ expenses }) {
+function TransactionsTable({ expenses, failed, onRetry }) {
   const { lang, t } = useI18n();
   const PAGE_SIZE = 5;
   const [sortBy, setSortBy] = useState('date');
@@ -522,15 +353,15 @@ function TransactionsTable({ expenses }) {
           <div className="mono muted desktop-only" style={{ fontSize: 12 }}>{formatDate(e.created_at, lang)}</div>
           <div className="stack" style={{ minWidth: 0 }}>
             <span style={{ fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {t(e.description || e.category_name) || (e.description || e.category_name)}
+              {t(e.description || e.category_name) || t('exp_uncat')}
             </span>
             <span className="tx-meta-mobile muted-2" style={{ fontSize: 12, gap: 8 }}>
-              {formatDate(e.created_at, lang)} · {t(e.category_name) || e.category_name}
+              {formatDate(e.created_at, lang)} · {t(e.category_name) || t('exp_uncat')}
             </span>
           </div>
           <div className="row desktop-only" style={{ gap: 8 }}>
             <Icon name={catIcon(e.category_name)} size={13} color="var(--text-2)" />
-            <span style={{ fontSize: 13, color: 'var(--text-1)' }}>{t(e.category_name) || e.category_name}</span>
+            <span style={{ fontSize: 13, color: 'var(--text-1)' }}>{t(e.category_name) || t('exp_uncat')}</span>
           </div>
           <div className="mono tnum" style={{ textAlign: lang === 'he' ? 'left' : 'right', fontWeight: 600 }} dir="ltr">
             −{fmt(e.amount)}
@@ -552,7 +383,8 @@ function TransactionsTable({ expenses }) {
           </div>
         </div>
       ))}
-      {expenses.length === 0 && (
+      {failed && <LoadError compact title={t('exp_err_load')} body="" onRetry={onRetry} />}
+      {!failed && expenses.length === 0 && (
         <div style={{ padding: '24px 22px', color: 'var(--text-3)', fontSize: 13 }}>{t('dash_no_tx_month')}</div>
       )}
       {sorted.length > PAGE_SIZE && (
@@ -591,8 +423,41 @@ function buildSpendingSparkline(expenses, pnl) {
   return cumulative;
 }
 
+/* -------- First steps -------- */
+// Until SmartFin knows about any income, net position and "safe to spend" have nothing to stand
+// on: a new account read "Safe to spend ₪0 a day", and its first coffee "You are ₪18 over".
+// What is known (the spending) stays, with the two things that make the rest work.
+function FirstSteps({ pnl }) {
+  const { t } = useI18n();
+  return (
+    <section className="card card-pad-lg" style={{ marginBottom: 20 }} aria-labelledby="first-steps">
+      <h2 className="h2" id="first-steps">{t('first_title')}</h2>
+      <p className="muted" style={{ margin: '6px 0 0', fontSize: 14, maxWidth: '60ch' }}>
+        {pnl.total_expenses > 0 && <>{t('first_spent').replace('{amount}', () => fmt(pnl.total_expenses))} </>}
+        {t('first_body')}
+      </p>
+      <ol className="first-steps">
+        <li>
+          <div>
+            <strong>{t('first_income')}</strong>
+            <div className="muted" style={{ fontSize: 13 }}>{t('first_income_sub')}</div>
+          </div>
+          <Link to="/income" className="btn primary"><Icon name="plus" size={14} /> {t('inc_add_btn')}</Link>
+        </li>
+        <li>
+          <div>
+            <strong>{t('first_bank')}</strong>
+            <div className="muted" style={{ fontSize: 13 }}>{t('first_bank_sub')}</div>
+          </div>
+          <Link to="/settings#bank" className="btn"><Icon name="link" size={14} /> {t('settings_bank_connect')}</Link>
+        </li>
+      </ol>
+    </section>
+  );
+}
+
 /* -------- Net Position header -------- */
-function NetPosition({ pnl, expenses }) {
+function NetPosition({ pnl, expenses, txFailed }) {
   const { lang, t } = useI18n();
   if (!pnl) return null;
 
@@ -725,7 +590,9 @@ function NetPosition({ pnl, expenses }) {
             </span>
           </div>
           <div style={{ flex: 1, minHeight: 60, position: 'relative' }}>
-            <Sparkline data={spendingSparkData.length ? spendingSparkData : [0]} color="var(--rose)" height={70} />
+            {txFailed
+              ? <span className="muted" style={{ fontSize: 13 }}>{t('dash_trend_err')}</span>
+              : <Sparkline data={spendingSparkData.length ? spendingSparkData : [0]} color="var(--rose)" height={70} />}
           </div>
           <div className="between muted-2" style={{ fontSize: 12, fontWeight: 500 }}>
             <span>{startStr}</span>
@@ -790,60 +657,6 @@ function IncomeCard({ income }) {
   );
 }
 
-/* -------- Goal modal -------- */
-function GoalModal({ open, goal, onClose, onSave }) {
-  const { t } = useI18n();
-  const [name, setName] = useState('');
-  const [target, setTarget] = useState('');
-  const [alloc, setAlloc] = useState('');
-  useEffect(() => {
-    if (open) {
-      setName(goal ? goal.name : '');
-      setTarget(goal ? goal.target_amount : '');
-      setAlloc(goal ? goal.monthly_allocation : '');
-    }
-  }, [open, goal]);
-  const submit = async (e) => {
-    e.preventDefault();
-    const t = parseFloat(target);
-    if (!name.trim() || !t || t <= 0) return;
-    await onSave({ goal_id: goal?.goal_id, name: name.trim(), target_amount: t, monthly_allocation: parseFloat(alloc) || 0 });
-    onClose();
-  };
-  return (
-    <Modal open={open} onClose={onClose}>
-      <form onSubmit={submit} className="stack" style={{ gap: 14 }}>
-        <div className="between">
-          <h3 className="h2" style={{ fontSize: 17 }}>
-            {goal ? t('dash_edit_goal') : t('dash_new_goal')}
-          </h3>
-          <button type="button" className="btn ghost icon" onClick={onClose}><Icon name="x" size={16} /></button>
-        </div>
-        <div className="field">
-          <label htmlFor="dash-dash-goal-name">{t('dash_goal_name')}</label>
-          <input id="dash-dash-goal-name" className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t('dash_goal_eg')} />
-        </div>
-        <div className="grid grid-2" style={{ gap: 12 }}>
-          <div className="field">
-            <label htmlFor="dash-dash-target-amt">{t('dash_target_amt')}</label>
-            <input id="dash-dash-target-amt" className="input mono" type="number" step="100" value={target}
-              onChange={(e) => setTarget(e.target.value)} placeholder="10000" />
-          </div>
-          <div className="field">
-            <label htmlFor="dash-dash-mo-alloc">{t('dash_mo_alloc')}</label>
-            <input id="dash-dash-mo-alloc" className="input mono" type="number" step="50" value={alloc}
-              onChange={(e) => setAlloc(e.target.value)} placeholder="0" />
-          </div>
-        </div>
-        <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
-          <button type="button" className="btn" onClick={onClose}>{t('common_cancel')}</button>
-          <button type="submit" className="btn primary"><Icon name="check" size={13} /> {goal ? t('common_save') : t('common_create')}</button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 /* -------- Main Dashboard -------- */
 export default function Dashboard() {
   const { lang, t } = useI18n();
@@ -867,6 +680,9 @@ export default function Dashboard() {
   const [balances, setBalances] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // Which of the page's other requests failed on the last load, by name. Each section says so
+  // itself instead of drawing a zero or "none yet".
+  const [failed, setFailed] = useState({});
   const [openBudget, setOpenBudget] = useState(null);
   const [contributeGoal, setContributeGoal] = useState(null);
   const [contributeOpen, setContributeOpen] = useState(false);
@@ -921,18 +737,27 @@ export default function Dashboard() {
         return;
       }
       setError('');
+      setFailed(Object.fromEntries(
+        Object.entries({ budgets: b, expenses: e, income: inc, subs: s, goals: g, recurring: rec, balances: bal })
+          .map(([key, r]) => [key, r.status === 'rejected'])
+      ));
       if (p.status === 'fulfilled') {
+        const prev = prevP.status === 'fulfilled' ? prevP.value.data : null;
+        // A previous period with nothing in it is not a period to compare with.
+        const prevHasData = prev && (prev.total_income_actual > 0 || prev.total_expenses > 0);
         setPnl({
           ...p.value.data,
-          last_net_pnl: prevP.status === 'fulfilled' ? (prevP.value.data.current_net_pnl ?? null) : null,
+          last_net_pnl: prevHasData ? (prev.current_net_pnl ?? null) : null,
           prev_month: prevM,
           prev_is_mtd: isLiveCurrentMonth,
           prev_as_of_day: isLiveCurrentMonth ? cycleDay : null,
         });
       }
-      if (b.status === 'fulfilled') setBudgets(b.value.data.budgets || []);
-      if (e.status === 'fulfilled') setExpenses(Array.isArray(e.value.data) ? e.value.data : []);
-      if (inc.status === 'fulfilled') setIncome(inc.value.data);
+      // These three belong to the period: on failure clear them, or the last period's figures
+      // would stay on screen under this one's name.
+      setBudgets(b.status === 'fulfilled' ? (b.value.data.budgets || []) : []);
+      setExpenses(e.status === 'fulfilled' && Array.isArray(e.value.data) ? e.value.data : []);
+      setIncome(inc.status === 'fulfilled' ? inc.value.data : null);
       if (s.status === 'fulfilled') setSubs(Array.isArray(s.value.data) ? s.value.data : []);
       if (g.status === 'fulfilled') setGoals(Array.isArray(g.value.data) ? g.value.data : []);
       if (rec.status === 'fulfilled') setRecurring(rec.value.data);
@@ -947,16 +772,12 @@ export default function Dashboard() {
     return () => window.removeEventListener('smartfin:reload', load);
   }, [load]);
 
+  // Both reject on failure; the dialogs stay open and report it (see GoalDialogs).
   const handleContribute = async (goalId, amount) => {
-    try {
-      await api.post(`/savings/${goalId}/deposit`, { amount });
-      const goal = goals.find(g => g.goal_id === goalId);
-      setToast(t('dash_toast_contributed').replace('{amount}', fmt(amount)).replace('{name}', goal?.name || ''));
-      load();
-    } catch (err) {
-      console.error('Contribution failed:', err);
-      setToast(errorToast(t('dash_toast_contribute_err')));
-    }
+    await api.post(`/savings/${goalId}/deposit`, { amount });
+    const goal = goals.find(g => g.goal_id === goalId);
+    setToast(t('dash_toast_contributed').replace('{amount}', () => fmt(amount)).replace('{name}', () => goal?.name || ''));
+    load();
   };
 
   const handleTogglePauseSub = async (sub) => {
@@ -970,19 +791,10 @@ export default function Dashboard() {
   };
 
   const handleSaveGoal = async (data) => {
-    try {
-      if (data.goal_id) {
-        await api.put(`/savings/${data.goal_id}`, data);
-        setToast(t('dash_toast_goal_saved').replace('{name}', data.name));
-      } else {
-        await api.post('/savings', data);
-        setToast(t('dash_toast_goal_created').replace('{name}', data.name));
-      }
-      load();
-    } catch (err) {
-      console.error('Goal save failed:', err);
-      setToast(errorToast(t('dash_toast_goal_err')));
-    }
+    if (data.goal_id) await api.put(`/savings/${data.goal_id}`, data);
+    else await api.post('/savings', data);
+    setToast(t(data.goal_id ? 'dash_toast_goal_saved' : 'dash_toast_goal_created').replace('{name}', () => data.name));
+    load();
   };
 
   const today = new Date();
@@ -997,9 +809,14 @@ export default function Dashboard() {
   // Checked before the skeletons: a failed load that still had no data to fall back on
   // would otherwise show placeholder shimmer forever, which reads as "loading" rather
   // than "broken" and gives the user nothing to act on.
-  if (error && !pnl) {
+  // Figures from another period do not count as a fallback: they would answer for the wrong month.
+  if (error && !loading && (!pnl || pnl.month !== month)) {
     return (
-      <div className="view-enter" style={{ padding: '20px 0' }}>
+      <div className="view-enter">
+        <PageHeader title={t('nav_dashboard')} />
+        <div style={{ marginBottom: 20 }}>
+          <PeriodPicker options={recentMonths} value={month} onChange={setMonth} />
+        </div>
         <div className="card">
           <EmptyState tone="error" icon="wifi-off" title={t('dash_err_title')} body={t(error)}
             action={<button className="btn primary" onClick={load}><Icon name="refresh-cw" size={14} /> {t('dash_retry')}</button>} />
@@ -1066,20 +883,20 @@ export default function Dashboard() {
   const budgetedByRisk = budgets.filter(isBudgeted)
     .sort((a, b) => pct(b.spent, b.effective_limit) - pct(a.spent, a.effective_limit));
   const unbudgetedCount = budgets.length - budgetedByRisk.length;
+  // Sections with no place of their own to report a failure; the others say it where they are.
+  const failedNames = [
+    ['budgets', 'dash_cat_budgets'], ['income', 'nav_income'], ['recurring', 'rec_title'], ['balances', 'bal_title_short'],
+  ].filter(([key]) => failed[key]).map(([, label]) => t(label));
+  const noIncomeYet = isCurrentMonth && !(pnl.total_income_actual > 0) && !(pnl.total_income_projected > 0);
 
   return (
     <div className="view-enter" style={{ opacity: loading ? 0.6 : 1, transition: 'opacity 150ms ease' }}>
       {/* A refresh that failed while earlier figures are still on screen. Keeping the old
           numbers is right — they were true when they arrived — but they must not be
           presented as current without saying so. */}
-      {error && (
-        <div className="card card-pad" style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Icon name="wifi-off" size={16} color="var(--amber)" />
-          <span style={{ fontSize: 13, color: 'var(--text-1)', flex: 1 }}>{t(error)}</span>
-          <button className="btn" onClick={load}>
-            <Icon name="refresh-cw" size={14} /> {t('dash_retry')}
-          </button>
-        </div>
+      {error && !loading && <LoadError stale title={t(error)} onRetry={load} />}
+      {!error && failedNames.length > 0 && (
+        <LoadError stale title={t('dash_err_partial').replace('{list}', () => failedNames.join(', '))} onRetry={load} />
       )}
 
       <PageHeader
@@ -1098,7 +915,9 @@ export default function Dashboard() {
         <PeriodPicker options={recentMonths} value={month} onChange={setMonth} />
       </div>
 
-      <NetPosition pnl={pnl} expenses={expenses} />
+      {noIncomeYet
+        ? <FirstSteps pnl={pnl} />
+        : <NetPosition pnl={pnl} expenses={expenses} txFailed={failed.expenses} />}
 
       {budgetedByRisk.length > 0 && (
         <section style={{ marginBottom: 22 }}>
@@ -1135,9 +954,11 @@ export default function Dashboard() {
 
       <section className="grid grid-3" style={{ marginBottom: 22 }}>
         <IncomeCard income={income} />
-        <SubscriptionsMini subs={subs} onTogglePause={handleTogglePauseSub} />
+        <SubscriptionsMini subs={subs} failed={failed.subs} onRetry={load} onTogglePause={handleTogglePauseSub} />
         <SavingsCard
           goals={goals.slice(0, 3)}
+          failed={failed.goals}
+          onRetry={load}
           onContribute={(g) => { setContributeGoal(g); setContributeOpen(true); }}
           onEdit={(g) => { setEditGoal(g); setGoalModalOpen(true); }}
           onNew={() => { setEditGoal(null); setGoalModalOpen(true); }}
@@ -1145,7 +966,7 @@ export default function Dashboard() {
       </section>
 
       <section>
-        <TransactionsTable expenses={expenses} />
+        <TransactionsTable expenses={expenses} failed={failed.expenses} onRetry={load} />
       </section>
 
       {openBudget && (
@@ -1155,7 +976,9 @@ export default function Dashboard() {
           icon={openBudget.icon}
           expenses={expenses}
           onClose={() => setOpenBudget(null)}
-          onReload={load}
+          txFailed={failed.expenses}
+          onRetry={load}
+          onBudgetSaved={() => { setToast(t('cat_toast_save')); load(); setOpenBudget(null); }}
         />
       )}
 

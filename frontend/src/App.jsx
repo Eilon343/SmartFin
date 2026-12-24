@@ -1,22 +1,26 @@
 import { useEffect, useRef } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { GoogleOAuthProvider, useGoogleOneTapLogin } from '@react-oauth/google';
 import { AuthProvider, useAuth, isIOSStandalone } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
-import Categories from './pages/Categories';
-import Subscriptions from './pages/Subscriptions';
-import Savings from './pages/Savings';
-import Income from './pages/Income';
-import Expenses from './pages/Expenses';
-import Insights from './pages/Insights';
-import Settings from './pages/Settings';
-import Loans from './pages/Loans';
 import Layout from './components/Layout';
 import { I18nProvider } from './context/I18nContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { ConfirmProvider } from './context/ConfirmContext';
+import lazyPage from './lib/lazyPage';
+
+// Sign-in and the dashboard are where people land; every other page is fetched on first visit
+// (the service worker has them stored by then, so they also open offline).
+const Categories = lazyPage(() => import('./pages/Categories'));
+const Subscriptions = lazyPage(() => import('./pages/Subscriptions'));
+const Savings = lazyPage(() => import('./pages/Savings'));
+const Income = lazyPage(() => import('./pages/Income'));
+const Expenses = lazyPage(() => import('./pages/Expenses'));
+const Insights = lazyPage(() => import('./pages/Insights'));
+const Settings = lazyPage(() => import('./pages/Settings'));
+const Loans = lazyPage(() => import('./pages/Loans'));
 
 // Attempts silent Google re-auth when no token in storage (e.g. iOS ITP cleared it)
 function AutoGoogleAuth() {
@@ -50,25 +54,21 @@ function AutoGoogleAuth() {
   return null;
 }
 
+// Signed out goes to the sign-in page at once, even while One Tap is still trying: the form is
+// usable, and a silent sign-in that lands brings the person to the page they asked for.
 function PrivateRoute({ children }) {
-  const { isAuthenticated, autoChecking } = useAuth();
-  if (autoChecking) {
-    return (
-      <div style={{ minHeight: '100vh', background: 'var(--bg-0)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ width: 32, height: 32, border: '3px solid var(--emerald)', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
-      </div>
-    );
-  }
-  return isAuthenticated ? children : <Navigate to="/login" replace />;
+  const { isAuthenticated } = useAuth();
+  const { pathname, search, hash } = useLocation();
+  return isAuthenticated ? children : <Navigate to="/login" replace state={{ from: pathname + search + hash }} />;
 }
 
 // Redirects already-authenticated users away from /login back to the app.
 // Needed on iOS PWA: the OS reopens at the last URL, which may be /login,
 // even when a valid token is in localStorage.
 function PublicRoute({ children }) {
-  const { isAuthenticated, autoChecking } = useAuth();
-  if (autoChecking) return null;
-  return isAuthenticated ? <Navigate to="/" replace /> : children;
+  const { isAuthenticated } = useAuth();
+  const { state } = useLocation();
+  return isAuthenticated ? <Navigate to={state?.from || '/'} replace /> : children;
 }
 
 export default function App() {

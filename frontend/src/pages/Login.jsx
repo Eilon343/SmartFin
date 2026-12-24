@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { GoogleLogin } from '@react-oauth/google';
-import { useAuth } from '../context/AuthContext';
+import { useAuth, isIOSStandalone } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import Icon from '../components/ui/Icon';
 import { validateEmail, validatePassword, MIN_PASSWORD } from '../lib/authValidation';
@@ -20,9 +20,11 @@ function GoogleIcon() {
 
 export default function Login() {
   useEffect(() => { document.title = 'SmartFin'; }, []);
-  const { signup, login, googleLogin } = useAuth();
+  const { signup, login, googleLogin, autoChecking, finishAutoCheck } = useAuth();
   const { t, lang, setLang } = useI18n();
   const navigate = useNavigate();
+  const from = useLocation().state?.from || '/';
+  const [forgotOpen, setForgotOpen] = useState(false);
 
   const [mode, setMode] = useState('signin'); // 'signin' | 'signup'
   const [email, setEmail] = useState('');
@@ -89,7 +91,7 @@ export default function Login() {
     try {
       if (isSignup) await signup(email.trim(), password, name.trim());
       else await login(email.trim(), password);
-      navigate('/');
+      navigate(from, { replace: true });
     } catch (err) {
       setError(messageFor(err));
     } finally {
@@ -102,7 +104,7 @@ export default function Login() {
     setBusy(true);
     try {
       await googleLogin(credentialResponse.credential);
-      navigate('/');
+      navigate(from, { replace: true });
     } catch (err) {
       setError(messageFor(err));
     } finally {
@@ -151,7 +153,8 @@ export default function Login() {
         <h2 style={styles.heading}>{t(isSignup ? 'auth_signup_title' : 'auth_signin_title')}</h2>
         <p style={styles.headingSub}>{t(isSignup ? 'auth_signup_sub' : 'auth_signin_sub')}</p>
 
-        <form className="stack" style={{ gap: 14 }} onSubmit={handleSubmit}>
+        {/* Typing here means One Tap is not what they want; stop it signing in another account mid-word. */}
+        <form className="stack" style={{ gap: 14 }} onSubmit={handleSubmit} onChange={autoChecking ? finishAutoCheck : undefined}>
           {isSignup && (
             <div className="field">
               <label htmlFor="name">{t('auth_name_optional')}</label>
@@ -243,6 +246,17 @@ export default function Login() {
             )}
           </div>
 
+          {/* There is no reset by email. What does work: Google sign-in reaches the same account
+              when the address matches. Not offered in the iOS app, where Google cannot complete. */}
+          {!isSignup && !isIOSStandalone && (
+            <div style={{ textAlign: 'start' }}>
+              <button type="button" style={styles.linkBtn} aria-expanded={forgotOpen} onClick={() => setForgotOpen(v => !v)}>
+                {t('auth_forgot')}
+              </button>
+              {forgotOpen && <p className="muted" style={{ margin: '6px 0 0', fontSize: 13, lineHeight: 1.5 }}>{t('auth_forgot_body')}</p>}
+            </div>
+          )}
+
           {error && (
             <div style={styles.errorBox} role="alert">
               <p style={styles.errorText}>{error}</p>
@@ -262,12 +276,14 @@ export default function Login() {
 
         {/* The visible button is a decoy sized to the card; the real Google iframe sits on
             top at opacity 0.01 (not 0, which stops Chrome forwarding pointer events). */}
-        <div style={styles.googleBtnOuter}>
+        <div style={{ ...styles.googleBtnOuter, opacity: autoChecking ? 0.6 : 1 }} onPointerEnter={autoChecking ? finishAutoCheck : undefined}>
           <div style={styles.googleBtn} className="google-btn">
             <GoogleIcon />
             <span style={styles.googleBtnText}>{t('auth_google')}</span>
           </div>
-          <div className="google-overlay">
+          {/* Held back while One Tap runs: both initialise the same Google client, and the button's
+              settings would switch off One Tap's silent sign-in. */}
+          {!autoChecking && <div className="google-overlay">
             <GoogleLogin
               onSuccess={handleGoogleSuccess}
               onError={() => setError(t('auth_err_google'))}
@@ -276,7 +292,7 @@ export default function Login() {
               size="large"
               text="signin_with"
             />
-          </div>
+          </div>}
         </div>
 
         <p style={styles.footer}>
@@ -318,8 +334,7 @@ const styles = {
     color: 'var(--text-0)', margin: 0, fontSize: 24, fontWeight: 700, letterSpacing: '-0.01em',
   },
   subtitle: {
-    color: 'var(--text-3)', marginTop: 4, marginBottom: 22, fontSize: 12,
-    textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 600,
+    color: 'var(--text-2)', marginTop: 4, marginBottom: 22, fontSize: 13,
   },
   tabs: {
     display: 'flex', gap: 4, padding: 4, marginBottom: 20,
@@ -361,7 +376,7 @@ const styles = {
   errorText: { color: 'var(--rose)', fontSize: 12.5, margin: 0, textAlign: 'start', lineHeight: 1.45 },
   divider: { display: 'flex', alignItems: 'center', gap: 10, margin: '20px 0 16px' },
   dividerLine: { flex: 1, height: 1, background: 'var(--line)' },
-  dividerText: { fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 600 },
+  dividerText: { fontSize: 13 },
   googleBtnOuter: { position: 'relative', width: '100%', height: 46 },
   googleBtn: {
     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,

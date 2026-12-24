@@ -81,7 +81,7 @@ export default function PushNotificationsCard() {
         <div className="row" style={{ gap: 8 }}>
           {enabled && (
             <button className="btn" onClick={test} disabled={testing || busy}>
-              <Icon name="sparkles" size={14} /> {testing ? t('settings_push_testing') : t('settings_push_test')}
+              <Icon name="bell" size={14} /> {testing ? t('settings_push_testing') : t('settings_push_test')}
             </button>
           )}
           {(enabled || !unavailable) && (
