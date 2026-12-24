@@ -10,6 +10,10 @@ import { money as fmt, moneySigned as fmtSign } from '../lib/money';
 import { catIcon, catColor } from '../lib/categories';
 import PeriodPicker from '../components/ui/PeriodPicker';
 import EmptyState from '../components/ui/EmptyState';
+import * as m from 'motion/react-m';
+import FillIn from '../components/ui/FillIn';
+import { IntroContext, useIntro } from '../lib/intro';
+import { barFill, lineDraw, dotLand } from '../lib/motion';
 
 
 // Period options come from lib/cycle.getRecentCycles — see Dashboard.
@@ -35,16 +39,16 @@ function CategoryBars({ data, t }) {
         <p className="muted" style={{ margin: 0, fontSize: 14 }}>{t('ins_donut_empty')}</p>
       ) : (
         <ol className="ins-bars">
-          {rows.map(r => {
+          {rows.map((r, i) => {
             const share = total ? Math.round((r.value / total) * 100) : 0;
             const delta = r.prev ? ((r.value - r.prev) / r.prev) * 100 : null;
             return (
               <li key={r.id}>
                 <span className="ins-bar-name"><Icon name={catIcon(r.name)} size={14} color={r.color} /> {t(r.name)}</span>
                 <span className="ins-bar-amt mono tnum">{fmt(r.value)}</span>
-                <span className="ins-bar-track" aria-hidden="true">
-                  <span className="ins-bar-fill" style={{ width: `${Math.max(2, (r.value / max) * 100)}%`, background: r.color }} />
-                </span>
+                <FillIn as="span" className="ins-bar-track" aria-hidden="true">
+                  <m.span className="ins-bar-fill" variants={barFill} custom={i} style={{ width: `${Math.max(2, (r.value / max) * 100)}%`, background: r.color }} />
+                </FillIn>
                 <span className="ins-bar-meta">
                   {t('ins_share').replace('{n}', share)}
                   {delta != null && Math.abs(delta) >= 1 && (
@@ -178,14 +182,17 @@ function MomentumChart({ data, t }) {
         {/* Uniform scaling. With preserveAspectRatio="none" the 720-wide viewBox was squeezed
             to the phone's ~360px while the height was held at 220, which stretched every
             axis label and the "ideal pace" note vertically into unreadably narrow type. */}
-        <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`}
-             style={{ width: '100%', height: 'auto', display: 'block' }}
+        <FillIn as="svg" ref={svgRef} viewBox={`0 0 ${W} ${H}`}
+             // The chart runs left to right in Hebrew too; without this its labels anchor backwards.
+             style={{ width: '100%', height: 'auto', display: 'block', direction: 'ltr' }}
              onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
           <defs>
             <linearGradient id="mom-fill" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="var(--emerald)" stopOpacity="0.28" />
               <stop offset="100%" stopColor="var(--emerald)" stopOpacity="0" />
             </linearGradient>
+            {/* Uncovers the spending line day by day, over the target line that is already there. */}
+            <clipPath id="mom-reveal"><m.rect x={0} y={0} width={W} height={H} variants={lineDraw} style={{ originX: 0 }} /></clipPath>
           </defs>
 
           {[0, 0.25, 0.5, 0.75, 1].map((g, i) => (
@@ -215,16 +222,18 @@ function MomentumChart({ data, t }) {
             </>
           )}
 
-          {areaPath && <path d={areaPath} fill="url(#mom-fill)" />}
-          {linePath && <path d={linePath} fill="none" stroke="var(--emerald)" strokeWidth="2"
-                             strokeLinecap="round" strokeLinejoin="round" />}
+          <g clipPath="url(#mom-reveal)">
+            {areaPath && <path d={areaPath} fill="url(#mom-fill)" />}
+            {linePath && <path d={linePath} fill="none" stroke="var(--emerald)" strokeWidth="2"
+                               strokeLinecap="round" strokeLinejoin="round" />}
+          </g>
 
           {pts.length > 0 && (
             <g>
               <line x1={pts[pts.length - 1][0]} x2={pts[pts.length - 1][0]}
                     y1={padT} y2={padT + innerH}
                     stroke="var(--emerald)" strokeWidth="1" strokeDasharray="2 3" opacity="0.5" />
-              <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="4.5"
+              <m.circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r={4.5} variants={dotLand}
                       fill="var(--emerald)" stroke="var(--card)" strokeWidth="2" />
             </g>
           )}
@@ -237,7 +246,7 @@ function MomentumChart({ data, t }) {
                       fill="var(--card)" stroke="var(--emerald)" strokeWidth="2" />
             </g>
           )}
-        </svg>
+        </FillIn>
 
         {hover && (
           <div style={{
@@ -307,7 +316,7 @@ function TrendBars({ data, t }) {
       </div>
 
       <div className="stack trend-list" style={{ gap: 10 }}>
-        {rows.map(r => {
+        {rows.map((r, i) => {
           const widthPct = (Math.abs(r.deltaPct) / maxAbs) * 50;
           const isUp = r.delta > 0;
           // A category with no history is neither up nor down.
@@ -329,10 +338,11 @@ function TrendBars({ data, t }) {
                 </span>
               </div>
               <div className="trend-bar-wrap">
-                <div className="trend-bar">
+                <FillIn className="trend-bar">
                   <div className="trend-bar-axis" />
-                  <div style={{
-                    position: 'absolute', top: 3, bottom: 3,
+                  {/* Grows out of the middle axis, to the side it points at. */}
+                  <m.div variants={barFill} custom={i} style={{
+                    position: 'absolute', top: 3, bottom: 3, originX: isUp ? 0 : 1,
                     left: isUp ? '50%' : `${50 - widthPct}%`,
                     width: `${widthPct}%`,
                     background: barColor, opacity: 0.85,
@@ -347,7 +357,7 @@ function TrendBars({ data, t }) {
                   }}>
                     {r.label}
                   </span>
-                </div>
+                </FillIn>
               </div>
               <div className="trend-amt-desktop mono tnum" style={{ fontSize: 12.5, textAlign: 'end' }}>
                 <span style={{ fontWeight: 600 }}>{fmt(r.spent)}</span>
@@ -489,6 +499,7 @@ export default function Insights() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const intro = useIntro(!loading && !!data);
   const abortRef = useRef(null);
 
   const load = useCallback(() => {
@@ -517,6 +528,7 @@ export default function Insights() {
   const sel = months.find(m => m.iso === month);
 
   return (
+    <IntroContext value={intro}>
     <div className="view-enter ins-page">
       <PageHeader
         title={t('ins_title')}
@@ -570,5 +582,6 @@ export default function Insights() {
         }
       `}</style>
     </div>
+    </IntroContext>
   );
 }

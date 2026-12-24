@@ -9,6 +9,7 @@ import Layout from './components/Layout';
 import { I18nProvider } from './context/I18nContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { ConfirmProvider } from './context/ConfirmContext';
+import MotionProvider from './components/ui/MotionProvider';
 import lazyPage from './lib/lazyPage';
 
 // Sign-in and the dashboard are where people land; every other page is fetched on first visit
@@ -80,6 +81,7 @@ export default function App() {
           <I18nProvider>
             {/* Inside AuthProvider: the settings fetch is authenticated. */}
             <SettingsProvider>
+            <MotionProvider>
             <ConfirmProvider>
             <BrowserRouter>
               <Routes>
@@ -99,6 +101,7 @@ export default function App() {
             </Routes>
             </BrowserRouter>
             </ConfirmProvider>
+            </MotionProvider>
             </SettingsProvider>
           </I18nProvider>
         </ThemeProvider>

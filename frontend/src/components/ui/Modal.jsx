@@ -1,14 +1,12 @@
-import { useRef } from 'react';
-import useDialogFocus from './useDialogFocus';
+import DialogSurface from './DialogSurface';
+import { ENTER, EXIT, NONE } from '../../lib/motion';
 
-export default function Modal({ open, onClose, label, children }) {
-  const ref = useRef(null);
-  useDialogFocus(open, ref, onClose);
-  if (!open) return null;
-  return (
-    <>
-      <div className="scrim" onClick={onClose} aria-hidden="true" />
-      <div ref={ref} className="modal" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>{children}</div>
-    </>
-  );
+const motion = {
+  hidden: { opacity: 0, scale: 0.96, y: 10 },
+  shown: { opacity: 1, scale: 1, y: 0, transition: ENTER },
+  gone: (instant) => ({ opacity: 0, scale: 0.97, transition: instant ? NONE : EXIT }),
+};
+
+export default function Modal(props) {
+  return <DialogSurface {...props} className="modal" motion={motion} />;
 }

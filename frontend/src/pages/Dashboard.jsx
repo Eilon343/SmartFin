@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import api from '../api/client';
 import Icon from '../components/ui/Icon';
 import ProgressBar, { pct, tone } from '../components/ui/ProgressBar';
-import Ring from '../components/ui/Ring';
+import GoalRing from '../components/ui/GoalRing';
+import { reachesTarget } from '../lib/goals';
 import Sparkline from '../components/ui/Sparkline';
 import PageHeader from '../components/ui/PageHeader';
 import CategoryDrawer from '../components/CategoryDrawer';
@@ -12,6 +13,7 @@ import LoadError from '../components/ui/LoadError';
 import Toast from '../components/ui/Toast';
 import { errorToast } from '../components/ui/toastTone';
 import Sk from '../components/ui/Skeleton';
+import { IntroContext, useIntro } from '../lib/intro';
 import { useI18n } from '../context/I18nContext';
 import { useSettings } from '../context/SettingsContext';
 import { currentCycle, getRecentCycles, dayIndexIn, resolveCycle } from '../lib/cycle';
@@ -93,7 +95,7 @@ function CategoryCard({ budget, color, icon, onOpen }) {
 /* -------- Savings card -------- */
 const GOAL_COLORS = ['#6366f1', '#10b981', '#f472b6', '#f59e0b', '#fb7185', '#22d3ee'];
 
-function SavingsCard({ goals, failed, onRetry, onContribute, onEdit, onNew }) {
+function SavingsCard({ goals, failed, onRetry, reachedId, onCelebrated, onContribute, onEdit, onNew }) {
   const { t } = useI18n();
   return (
     <div className="card card-pad-lg">
@@ -114,7 +116,8 @@ function SavingsCard({ goals, failed, onRetry, onContribute, onEdit, onNew }) {
             <div key={g.goal_id} className="goal">
               {g.is_ongoing
                 ? <div className="cat-icon" style={{ width: 64, height: 64, color: 'var(--text-2)' }}><Icon name="line-chart" size={22} /></div>
-                : <Ring value={g.saved_amount} max={g.target_amount} color={color} size={64} stroke={7} label={`${Math.round(p)}%`} />}
+                : <GoalRing celebrate={reachedId === g.goal_id && g.saved_amount >= g.target_amount} onCelebrated={onCelebrated}
+                    value={g.saved_amount} max={g.target_amount} color={color} size={64} stroke={7} label={`${Math.round(p)}%`} />}
               <div className="stack" style={{ gap: 6, minWidth: 0 }}>
                 <div className="row" style={{ gap: 8, minWidth: 0 }}>
                   <span className="clamp-2" style={{ fontWeight: 600, fontSize: 14 }} title={g.name}>{g.name}</span>
@@ -594,7 +597,8 @@ function NetPosition({ pnl, expenses, txFailed }) {
               ? <span className="muted" style={{ fontSize: 13 }}>{t('dash_trend_err')}</span>
               : <Sparkline data={spendingSparkData.length ? spendingSparkData : [0]} color="var(--rose)" height={70} />}
           </div>
-          <div className="between muted-2" style={{ fontSize: 12, fontWeight: 500 }}>
+          {/* Under a line that runs left to right in both languages. */}
+          <div className="between muted-2" dir="ltr" style={{ fontSize: 12, fontWeight: 500 }}>
             <span>{startStr}</span>
             <span>{endStr}</span>
           </div>
@@ -679,11 +683,13 @@ export default function Dashboard() {
   const [recurring, setRecurring] = useState(null);
   const [balances, setBalances] = useState(null);
   const [loading, setLoading] = useState(true);
+  const intro = useIntro(!loading);
   const [error, setError] = useState('');
   // Which of the page's other requests failed on the last load, by name. Each section says so
   // itself instead of drawing a zero or "none yet".
   const [failed, setFailed] = useState({});
   const [openBudget, setOpenBudget] = useState(null);
+  const [reachedId, setReachedId] = useState(null); // goal this visit's deposit completed
   const [contributeGoal, setContributeGoal] = useState(null);
   const [contributeOpen, setContributeOpen] = useState(false);
   const [toast, setToast] = useState('');
@@ -776,7 +782,9 @@ export default function Dashboard() {
   const handleContribute = async (goalId, amount) => {
     await api.post(`/savings/${goalId}/deposit`, { amount });
     const goal = goals.find(g => g.goal_id === goalId);
-    setToast(t('dash_toast_contributed').replace('{amount}', () => fmt(amount)).replace('{name}', () => goal?.name || ''));
+    const reached = reachesTarget(goal, amount);
+    setReachedId(reached ? goalId : null);
+    setToast(t(reached ? 'sav_toast_reached' : 'dash_toast_contributed').replace('{amount}', () => fmt(amount)).replace('{name}', () => goal?.name || ''));
     load();
   };
 
@@ -890,6 +898,7 @@ export default function Dashboard() {
   const noIncomeYet = isCurrentMonth && !(pnl.total_income_actual > 0) && !(pnl.total_income_projected > 0);
 
   return (
+    <IntroContext value={intro}>
     <div className="view-enter" style={{ opacity: loading ? 0.6 : 1, transition: 'opacity 150ms ease' }}>
       {/* A refresh that failed while earlier figures are still on screen. Keeping the old
           numbers is right — they were true when they arrived — but they must not be
@@ -959,6 +968,8 @@ export default function Dashboard() {
           goals={goals.slice(0, 3)}
           failed={failed.goals}
           onRetry={load}
+          reachedId={reachedId}
+          onCelebrated={() => setReachedId(null)}
           onContribute={(g) => { setContributeGoal(g); setContributeOpen(true); }}
           onEdit={(g) => { setEditGoal(g); setGoalModalOpen(true); }}
           onNew={() => { setEditGoal(null); setGoalModalOpen(true); }}
@@ -969,18 +980,17 @@ export default function Dashboard() {
         <TransactionsTable expenses={expenses} failed={failed.expenses} onRetry={load} />
       </section>
 
-      {openBudget && (
-        <CategoryDrawer
-          budget={openBudget.budget}
-          color={openBudget.color}
-          icon={openBudget.icon}
-          expenses={expenses}
-          onClose={() => setOpenBudget(null)}
-          txFailed={failed.expenses}
-          onRetry={load}
-          onBudgetSaved={() => { setToast(t('cat_toast_save')); load(); setOpenBudget(null); }}
-        />
-      )}
+      {/* Always mounted, so the drawer can slide out after the budget is cleared. */}
+      <CategoryDrawer
+        budget={openBudget?.budget}
+        color={openBudget?.color}
+        icon={openBudget?.icon}
+        expenses={expenses}
+        txFailed={failed.expenses}
+        onRetry={load}
+        onClose={() => setOpenBudget(null)}
+        onBudgetSaved={() => { setToast(t('cat_toast_save')); load(); setOpenBudget(null); }}
+      />
 
       <ContributeModal
         open={contributeOpen}
@@ -998,5 +1008,6 @@ export default function Dashboard() {
 
       <Toast msg={toast} onDone={() => setToast('')} />
     </div>
+    </IntroContext>
   );
 }

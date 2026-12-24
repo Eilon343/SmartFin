@@ -136,7 +136,7 @@ export default function PasswordCard() {
         </form>
       )}
 
-      {toast && <Toast msg={toast} onDone={() => setToast('')} />}
+      <Toast msg={toast} onDone={() => setToast('')} />
     </div>
   );
 }

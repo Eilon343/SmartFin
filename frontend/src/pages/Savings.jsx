@@ -3,6 +3,8 @@ import { useI18n } from '../context/I18nContext';
 import api from '../api/client';
 import Icon from '../components/ui/Icon';
 import Ring from '../components/ui/Ring';
+import GoalRing from '../components/ui/GoalRing';
+import Collapse from '../components/ui/Collapse';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import LoadError from '../components/ui/LoadError';
@@ -11,6 +13,11 @@ import Toast from '../components/ui/Toast';
 import { pct } from '../components/ui/ProgressBar';
 import Sk from '../components/ui/Skeleton';
 import { money as fmt } from '../lib/money';
+import { reachesTarget } from '../lib/goals';
+import { IntroContext, useIntro } from '../lib/intro';
+import { barFill } from '../lib/motion';
+import FillIn from '../components/ui/FillIn';
+import * as m from 'motion/react-m';
 import { useConfirm } from '../context/ConfirmContext';
 import { errorToast } from '../components/ui/toastTone';
 
@@ -36,28 +43,38 @@ function calcDue(g, t, lang) {
 
 
 /* -------- Transfers into one goal -------- */
-function GoalHistory({ g, t, lang, history, onRetry }) {
+/** Two boxes, so the placeholder folds away while the result unfolds: one swap in a single box
+ *  made the card jump twice. */
+function GoalHistory({ open, g, t, lang, history, onRetry }) {
+  const box = { marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)' };
   return (
-    <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
-      {history === 'failed' ? (
-        <LoadError compact title={t('sav_err_history')} onRetry={() => onRetry(g.goal_id)} />
-      ) : !history ? (
-        <div className="stack" style={{ gap: 6 }}><Sk height={14} /><Sk height={14} width="80%" /></div>
-      ) : history.length ? (
-        <div className="stack" style={{ gap: 6 }}>
-          {history.map(h => (
-            <div key={h.expense_id} className="between" style={{ fontSize: 13 }}>
-              <span className="muted">
-                {new Date(h.created_at).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { day: '2-digit', month: 'short', year: 'numeric' })}
-              </span>
-              <span className="mono tnum" style={{ fontWeight: 600 }} dir="ltr">+{fmt(h.amount)}</span>
-            </div>
-          ))}
+    <>
+      <Collapse open={open && !history}>
+        <div style={box}>
+          <div className="stack" style={{ gap: 6 }}><Sk height={14} /><Sk height={14} width="80%" /></div>
         </div>
-      ) : (
-        <span className="muted" style={{ fontSize: 13 }}>{t('sav_no_history')}</span>
-      )}
-    </div>
+      </Collapse>
+      <Collapse open={open && !!history}>
+        <div style={box}>
+          {history === 'failed' ? (
+            <LoadError compact title={t('sav_err_history')} onRetry={() => onRetry(g.goal_id)} />
+          ) : history?.length ? (
+            <div className="stack" style={{ gap: 6 }}>
+              {history.map(h => (
+                <div key={h.expense_id} className="between" style={{ fontSize: 13 }}>
+                  <span className="muted">
+                    {new Date(h.created_at).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { day: '2-digit', month: 'short', year: 'numeric' })}
+                  </span>
+                  <span className="mono tnum" style={{ fontWeight: 600 }} dir="ltr">+{fmt(h.amount)}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <span className="muted" style={{ fontSize: 13 }}>{t('sav_no_history')}</span>
+          )}
+        </div>
+      </Collapse>
+    </>
   );
 }
 
@@ -100,7 +117,7 @@ function InvestmentCard({ g, t, lang, onContribute, onEdit, onDelete, historyOpe
             <div className="row" style={{ gap: 2 }}>
               <button className="btn ghost icon row-icon-btn" style={{ color: 'var(--text-2)' }}
                       title={historyOpen ? t('sav_hide_history') : t('sav_history')}
-                      aria-label={`${historyOpen ? t('sav_hide_history') : t('sav_history')}: ${g.name}`} aria-expanded={historyOpen}
+                      aria-label={`${historyOpen ? t('sav_hide_history') : t('sav_history')}: ${g.name}`} aria-expanded={!!historyOpen}
                       onClick={() => onToggleHistory(g.goal_id)}>
                 <Icon name={historyOpen ? 'chevron-up' : 'history'} size={15} />
               </button>
@@ -119,19 +136,19 @@ function InvestmentCard({ g, t, lang, onContribute, onEdit, onDelete, historyOpe
         </div>
       </div>
 
-      {historyOpen && <GoalHistory g={g} t={t} lang={lang} history={history} onRetry={onLoadHistory} />}
+      <GoalHistory open={!!historyOpen} g={g} t={t} lang={lang} history={history} onRetry={onLoadHistory} />
     </div>
   );
 }
 
 /* -------- Target goal card -------- */
-function GoalCard({ g, idx, t, lang, onContribute, onEdit, onDelete, historyOpen, history, onToggleHistory, onLoadHistory }) {
+function GoalCard({ g, idx, celebrate, onCelebrated, t, lang, onContribute, onEdit, onDelete, historyOpen, history, onToggleHistory, onLoadHistory }) {
   const color = GOAL_COLORS[idx % GOAL_COLORS.length];
   const p     = pct(g.saved_amount, g.target_amount || 1);
   return (
     <div className="card card-pad-lg">
       <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
-        <Ring value={g.saved_amount} max={g.target_amount || 1} color={color} size={76} stroke={7}
+        <GoalRing celebrate={celebrate} onCelebrated={onCelebrated} value={g.saved_amount} max={g.target_amount || 1} color={color} size={76} stroke={7}
               label={`${Math.round(p)}%`} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="between" style={{ marginBottom: 6, flexWrap: 'wrap', gap: 8 }}>
@@ -149,15 +166,15 @@ function GoalCard({ g, idx, t, lang, onContribute, onEdit, onDelete, historyOpen
             <span className="mono tnum" style={{ fontWeight: 600, fontSize: 14 }}>{fmt(g.saved_amount)}</span>
             <span className="muted mono tnum" style={{ fontSize: 13 }}>/ {fmt(g.target_amount)}</span>
           </div>
-          <div className="pb-track" style={{ height: 4, marginBottom: 5 }}>
-            <div className="pb-fill" style={{ width: Math.min(100, p) + '%', background: color }} />
-          </div>
+          <FillIn className="pb-track" style={{ height: 4, marginBottom: 5 }}>
+            <m.div className="pb-fill" variants={barFill} style={{ width: Math.min(100, p) + '%', background: color }} />
+          </FillIn>
           <div className="between">
             <span className="muted" style={{ fontSize: 12 }}>{goalPace(g, t, lang)}</span>
             <div className="row" style={{ gap: 2 }}>
               <button className="btn ghost icon row-icon-btn" style={{ color: 'var(--text-2)' }}
                       title={historyOpen ? t('sav_hide_history') : t('sav_history')}
-                      aria-label={`${historyOpen ? t('sav_hide_history') : t('sav_history')}: ${g.name}`} aria-expanded={historyOpen}
+                      aria-label={`${historyOpen ? t('sav_hide_history') : t('sav_history')}: ${g.name}`} aria-expanded={!!historyOpen}
                       onClick={() => onToggleHistory(g.goal_id)}>
                 <Icon name={historyOpen ? 'chevron-up' : 'history'} size={15} />
               </button>
@@ -176,7 +193,7 @@ function GoalCard({ g, idx, t, lang, onContribute, onEdit, onDelete, historyOpen
         </div>
       </div>
 
-      {historyOpen && <GoalHistory g={g} t={t} lang={lang} history={history} onRetry={onLoadHistory} />}
+      <GoalHistory open={!!historyOpen} g={g} t={t} lang={lang} history={history} onRetry={onLoadHistory} />
     </div>
   );
 }
@@ -192,14 +209,17 @@ export default function Savings() {
   const [editGoal, setEditGoal]         = useState(null);
   const [newOpen, setNewOpen]           = useState(false);
   const [toast, setToast]               = useState('');
+  const [reachedId, setReachedId]       = useState(null); // goal this visit's deposit completed
   const [historyOpen, setHistoryOpen]   = useState({});
   const [history, setHistory]           = useState({});
   const [loadFailed, setLoadFailed]     = useState(false);
+  const intro = useIntro(!loading);
 
   // undefined while loading, 'failed' when the request did, otherwise the list. A failure must
   // not turn into an empty list: "No transfers yet" is a claim about the money.
   const loadHistory = (goalId) => {
-    setHistory(h => ({ ...h, [goalId]: undefined }));
+    // Rows already on screen stay until the new ones arrive, so the card does not fold and unfold.
+    setHistory(h => (Array.isArray(h[goalId]) ? h : { ...h, [goalId]: undefined }));
     api.get(`/savings/${goalId}/history`)
       .then(r => setHistory(h => ({ ...h, [goalId]: r.data })))
       .catch(() => setHistory(h => ({ ...h, [goalId]: 'failed' })));
@@ -234,7 +254,9 @@ export default function Savings() {
   const handleContribute = async (goalId, amount) => {
     await api.post(`/savings/${goalId}/deposit`, { amount });
     const g = goals.find(x => x.goal_id === goalId);
-    setToast(t('dash_toast_contributed').replace('{amount}', () => fmt(amount)).replace('{name}', () => g?.name || ''));
+    const reached = reachesTarget(g, amount);
+    setReachedId(reached ? goalId : null);
+    setToast(t(reached ? 'sav_toast_reached' : 'dash_toast_contributed').replace('{amount}', () => fmt(amount)).replace('{name}', () => g?.name || ''));
     if (historyOpen[goalId]) loadHistory(goalId);
     else setHistory(h => ({ ...h, [goalId]: undefined }));
     load();
@@ -303,6 +325,7 @@ export default function Savings() {
   const bothTypes = targetGoals.length > 0 && ongoingInvs.length > 0;
 
   return (
+    <IntroContext value={intro}>
     <div className="view-enter">
       <PageHeader
         title={t('sav_title')}
@@ -399,6 +422,8 @@ export default function Savings() {
               {targetGoals.map((g, i) => (
                 <GoalCard
                   key={g.goal_id}
+                  celebrate={reachedId === g.goal_id && g.saved_amount >= g.target_amount}
+                  onCelebrated={() => setReachedId(null)}
                   g={g} idx={i} t={t} lang={lang}
                   onContribute={openContribute}
                   onEdit={openEdit}
@@ -451,5 +476,6 @@ export default function Savings() {
       />
       <Toast msg={toast} onDone={() => setToast('')} />
     </div>
+    </IntroContext>
   );
 }

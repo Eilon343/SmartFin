@@ -1,5 +1,7 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { AnimatePresence, useIsPresent } from 'motion/react';
+import * as m from 'motion/react-m';
 import { useI18n } from '../context/I18nContext';
 import { useSettings } from '../context/SettingsContext';
 import { currentCycle, getCycleOptions } from '../lib/cycle';
@@ -13,6 +15,7 @@ import EmptyState from '../components/ui/EmptyState';
 import PeriodOptions from '../components/ui/PeriodOptions';
 import { errorToast } from '../components/ui/toastTone';
 import { money } from '../lib/money';
+import { SLIDE_OUT } from '../lib/motion';
 import { catIcon, catColor } from '../lib/categories';
 
 const EMPTY_FORM = { description: '', amount: '', currency: 'ILS', category_id: '' };
@@ -43,6 +46,22 @@ function SourceBadge({ e }) {
   const label = e.source === 'apple_pay' ? 'Apple Pay' : e.source === 'web' ? t('web') : e.source === 'manual' ? t('manual') : t('bot');
   return <span className="vr src-manual">{label}</span>;
 }
+
+// A row, or a whole day, that arrives or leaves takes its height with it, so the list closes
+// up and opens instead of jumping. On the way out it is already gone for keyboard and clicks.
+function Folding({ as, className, label, children }) {
+  const present = useIsPresent();
+  const Tag = m[as];
+  return (
+    <Tag className={`collapse ${className || ''}`} aria-label={label} inert={!present}
+      initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+      transition={SLIDE_OUT}>
+      {children}
+    </Tag>
+  );
+}
+
+const without = (set, id) => { const next = new Set(set); next.delete(id); return next; };
 
 export default function Expenses() {
   const { lang, t } = useI18n();
@@ -111,19 +130,24 @@ export default function Expenses() {
   // and the DELETE is sent when the Undo window closes, another delete starts, or the page
   // is left. Undo simply cancels it.
   const pending = useRef(null); // { expense, timer }
-  const [hiddenId, setHiddenId] = useState(null);
+  // A set, not one id: a second delete can start while the first is still on its way to the
+  // server, and neither row may come back in between.
+  const [hidden, setHidden] = useState(() => new Set());
 
   const commitDelete = useCallback(async () => {
     const p = pending.current;
     if (!p) return;
     clearTimeout(p.timer);
     pending.current = null;
+    const id = p.expense.expense_id;
     try {
-      await api.delete(`/expenses/${p.expense.expense_id}`);
+      await api.delete(`/expenses/${id}`);
+      // Dropped here as well, so the row does not flash back while the list reloads.
+      setExpenses(list => list.filter(e => e.expense_id !== id));
     } catch {
       setToast(errorToast(t('exp_err_delete')));
     } finally {
-      setHiddenId(null);
+      setHidden(h => without(h, id));
       reload();
     }
   }, [reload, t]);
@@ -132,24 +156,25 @@ export default function Expenses() {
 
   // The dialog hands focus back to the row it opened from, but that row is about to vanish,
   // so focus would fall to the top of the page. Send it to the next row (or the one before).
-  const focusAfterDelete = useRef(null);
+  // Undo uses the same path in the other direction.
+  const focusNext = useRef(null);
   useEffect(() => {
-    const id = focusAfterDelete.current;
-    if (!id || hiddenId === null) return;
-    focusAfterDelete.current = null;
+    const id = focusNext.current;
+    if (!id) return;
+    focusNext.current = null;
     requestAnimationFrame(() => {
       const el = document.querySelector(`.exp-row[data-id="${id}"]`) || document.querySelector('.exp-page button');
       el?.focus();
     });
-  }, [hiddenId]);
+  }, [hidden]);
 
   function startDelete(expense) {
     if (pending.current) commitDelete();
     const rows = [...document.querySelectorAll('.exp-row[data-id]')];
     const at = rows.findIndex(r => r.dataset.id === String(expense.expense_id));
-    focusAfterDelete.current = (rows[at + 1] || rows[at - 1])?.dataset.id ?? 'none';
+    focusNext.current = (rows[at + 1] || rows[at - 1])?.dataset.id ?? 'none';
     setModalOpen(false);
-    setHiddenId(expense.expense_id);
+    setHidden(h => new Set(h).add(expense.expense_id));
     pending.current = { expense, timer: setTimeout(commitDelete, UNDO_MS) };
     setToast({
       text: t('exp_deleted').replace('{what}', expense.description || fmt(expense.amount)),
@@ -164,7 +189,9 @@ export default function Expenses() {
     if (!p) return;
     clearTimeout(p.timer);
     pending.current = null;
-    setHiddenId(null);
+    // Undo disappears with the message, so focus goes to the row it brought back.
+    focusNext.current = p.expense.expense_id;
+    setHidden(h => without(h, p.expense.expense_id));
     setToast('');
   }
 
@@ -220,9 +247,10 @@ export default function Expenses() {
   }
 
   // ── Derived list ──
+  const kept = useMemo(() => expenses.filter(e => !hidden.has(e.expense_id)), [expenses, hidden]);
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    let arr = expenses.filter(e => e.expense_id !== hiddenId);
+    let arr = kept;
     if (q) {
       arr = arr.filter(e => [e.description, e.category_name, t(e.category_name)]
         .some(v => v && String(v).toLowerCase().includes(q)));
@@ -231,7 +259,7 @@ export default function Expenses() {
     else if (catFilter) arr = arr.filter(e => String(e.category_id) === catFilter);
     if (srcFilter) arr = arr.filter(e => sourceKind(e) === srcFilter);
     return arr;
-  }, [expenses, hiddenId, query, catFilter, srcFilter, t]);
+  }, [kept, query, catFilter, srcFilter, t]);
 
   const groups = useMemo(() => {
     if (sortBy === 'amount') {
@@ -247,9 +275,9 @@ export default function Expenses() {
   }, [visible, sortBy]);
 
   // Spending excludes transfers into savings goals (is_virtual): they are money kept, not spent.
-  const spent = expenses.filter(e => !e.is_virtual && e.expense_id !== hiddenId).reduce((s, e) => s + Number(e.amount), 0);
-  const count = expenses.filter(e => e.expense_id !== hiddenId).length;
-  const bankCount = expenses.filter(e => e.source === 'bank_sync').length;
+  const spent = kept.filter(e => !e.is_virtual).reduce((s, e) => s + Number(e.amount), 0);
+  const count = kept.length;
+  const bankCount = kept.filter(e => e.source === 'bank_sync').length;
   const filtered = query || catFilter || srcFilter;
   const filteredSpent = visible.filter(e => !e.is_virtual).reduce((s, e) => s + Number(e.amount), 0);
 
@@ -306,7 +334,7 @@ export default function Expenses() {
             action={<button className="btn primary" onClick={reload}><Icon name="refresh-cw" size={14} /> {t('common_retry')}</button>} />
         </div>
       ) : (
-        <div className="card exp-card" aria-busy={stale || undefined} style={stale ? { opacity: 0.5, transition: 'opacity .15s' } : undefined}>
+        <div className="card exp-card" aria-busy={stale || undefined} style={{ opacity: stale ? 0.5 : 1, transition: 'opacity .15s' }}>
           <div className="exp-toolbar" role="search">
             <label className="exp-search">
               <Icon name="search" size={16} color="var(--text-2)" />
@@ -349,9 +377,12 @@ export default function Expenses() {
               title={t(filtered ? 'exp_none_match' : 'exp_none_title')}
               body={filtered ? null : t('exp_none_body')} />
           ) : (
-            <div className="exp-list">
+            // Keyed by what is being looked at: another period, search or sort is a new list and
+            // simply appears. Only rows added to or removed from the same list fold.
+            <div key={[loadedMonth, query, catFilter, srcFilter, sortBy].join('|')} className="exp-list">
+              <AnimatePresence initial={false}>
               {groups.map(g => (
-                <section key={g.key} className="exp-day" aria-label={g.key === 'all' ? undefined : dayLabel(g.key)}>
+                <Folding as="section" key={g.key} className="exp-day" label={g.key === 'all' ? undefined : dayLabel(g.key)}>
                   {g.key !== 'all' && (
                     <h3 className="exp-day-head">
                       <span>{dayLabel(g.key)}</span>
@@ -359,8 +390,9 @@ export default function Expenses() {
                     </h3>
                   )}
                   <ul className="exp-rows">
+                    <AnimatePresence initial={false}>
                     {g.items.map(e => (
-                      <li key={e.expense_id}>
+                      <Folding as="li" key={e.expense_id}>
                         <button type="button" className="exp-row" data-id={e.expense_id} onClick={() => openEdit(e)}
                           aria-label={`${t('common_edit')}: ${e.description || t(e.category_name) || t('exp_uncat')}, ${fmt(e.amount)}`}>
                           <span className="exp-row-icon" style={{ color: e.category_name ? catColor(e.category_name) : 'var(--text-2)' }}>
@@ -378,11 +410,13 @@ export default function Expenses() {
                             {e.currency && e.currency !== 'ILS' ? `${e.currency} ${Number(e.amount).toFixed(2)}` : fmt(e.amount)}
                           </span>
                         </button>
-                      </li>
+                      </Folding>
                     ))}
+                    </AnimatePresence>
                   </ul>
-                </section>
+                </Folding>
               ))}
+              </AnimatePresence>
             </div>
           )}
         </div>

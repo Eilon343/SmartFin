@@ -32,7 +32,8 @@ export default function CategoryDrawer({ budget, color, icon, expenses, txFailed
     }
   }, [budget]);
 
-  if (!budget) return null;
+  // Still a Drawer, so it can slide out after the page clears the budget.
+  if (!budget) return <Drawer open={false} onClose={onClose} />;
   const name = t(budget.category) || budget.category;
   const catExpenses = expenses.filter(e =>
     budget.category_id === null

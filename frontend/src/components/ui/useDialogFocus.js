@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useInsertionEffect, useRef } from 'react';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -10,15 +10,22 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
  * Escape closes it. On close: focus goes back to whatever opened it, so a keyboard user lands
  * where they were instead of at the top of the page.
  */
-export default function useDialogFocus(open, ref, onClose) {
+export default function useDialogFocus(open, ref, onEscape) {
   // Callers pass inline closures; keeping the latest in a ref stops every re-render from
   // tearing the effect down, which would bounce focus back to the opener mid-typing.
-  const closeRef = useRef(onClose);
-  useEffect(() => { closeRef.current = onClose; });
+  const closeRef = useRef(onEscape);
+  useEffect(() => { closeRef.current = onEscape; });
+
+  // Read before React applies a field's autoFocus. By the time an ordinary effect runs that
+  // field already has focus, so it was remembered as the opener and focus was lost on close.
+  const openerRef = useRef(null);
+  useInsertionEffect(() => {
+    if (open) openerRef.current = document.activeElement;
+  }, [open]);
 
   useEffect(() => {
     if (!open) return undefined;
-    const opener = document.activeElement;
+    const opener = openerRef.current;
 
     // After paint, so the dialog's children exist.
     const raf = requestAnimationFrame(() => {

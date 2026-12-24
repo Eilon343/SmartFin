@@ -8,9 +8,11 @@ import ProgressBar, { pct, tone } from '../components/ui/ProgressBar';
 import PageHeader from '../components/ui/PageHeader';
 import CategoryDrawer from '../components/CategoryDrawer';
 import LoadError from '../components/ui/LoadError';
+import Collapse from '../components/ui/Collapse';
 import Modal from '../components/ui/Modal';
 import Toast from '../components/ui/Toast';
 import Sk from '../components/ui/Skeleton';
+import { IntroContext, useIntro } from '../lib/intro';
 import { money as fmt } from '../lib/money';
 import { catIcon, catColor, TONE_COLOR } from '../lib/categories';
 
@@ -120,6 +122,7 @@ export default function Categories() {
   const [budgets, setBudgets] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [loading, setLoading] = useState(true);
+  const intro = useIntro(!loading);
   const [openBudget, setOpenBudget] = useState(null);
   const [newCatOpen, setNewCatOpen] = useState(false);
   const [toast, setToast] = useState('');
@@ -165,11 +168,23 @@ export default function Categories() {
   const unbudgetedActive = budgets.filter(b => !isBudgeted(b) && b.spent > 0).sort((a, b) => b.spent - a.spent);
   const idle = budgets.filter(b => !isBudgeted(b) && !(b.spent > 0))
     .sort((a, b) => (t(a.category) || a.category).localeCompare(t(b.category) || b.category, lang));
-  const shown = [...byRisk, ...unbudgetedActive, ...(showIdle ? idle : [])];
+  const shown = [...byRisk, ...unbudgetedActive];
   const cycle = resolveCycle(month, settings);
   const cycleDay = dayIndexIn(cycle, new Date(), settings);
   const cycleName = new Date(`${month}-01T00:00:00`).toLocaleString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'long', year: 'numeric' });
   const cycleRange = cycleRangeLabel(month, settings, lang);
+
+  const card = (b) => (
+    <CategoryCard
+      key={b.budget_id ?? b.category}
+      budget={b}
+      color={catColor(b.category)}
+      icon={catIcon(b.category)}
+      cycleDay={cycleDay}
+      cycleDays={cycle.days}
+      onOpen={() => setOpenBudget({ budget: b, color: catColor(b.category), icon: catIcon(b.category) })}
+    />
+  );
 
   if (loading) return (
     <div className="view-enter">
@@ -203,6 +218,7 @@ export default function Categories() {
   );
 
   return (
+    <IntroContext value={intro}>
     <div className="view-enter">
       <PageHeader
         title={t('cat_title')}
@@ -248,17 +264,7 @@ export default function Categories() {
       )}
 
       {!(failed.budgets && budgets.length === 0) && <div className="grid grid-3">
-          {shown.map((b) => (
-            <CategoryCard
-              key={b.budget_id ?? b.category}
-              budget={b}
-              color={catColor(b.category)}
-              icon={catIcon(b.category)}
-              cycleDay={cycleDay}
-              cycleDays={cycle.days}
-              onOpen={() => setOpenBudget({ budget: b, color: catColor(b.category), icon: catIcon(b.category), key: b.budget_id ?? b.category })}
-            />
-          ))}
+          {shown.map(card)}
           <button type="button" className="card card-pad cat-new-card" onClick={() => setNewCatOpen(true)}>
             <Icon name="plus" size={22} color="var(--text-2)" />
             <span>{t('cat_new')}</span>
@@ -270,19 +276,22 @@ export default function Categories() {
           {t(showIdle ? 'cat_idle_hide' : 'cat_idle_show').replace('{n}', idle.length)}
         </button>
       )}
+      {/* Below the button that opens them, so the button stays under the pointer. */}
+      <Collapse open={showIdle && idle.length > 0} className="cat-idle">
+        <div className="grid grid-3">{idle.map(card)}</div>
+      </Collapse>
 
-      {openBudget && (
-        <CategoryDrawer
-          budget={openBudget.budget}
-          color={openBudget.color}
-          icon={openBudget.icon}
-          expenses={expenses}
-          txFailed={failed.expenses}
-          onRetry={load}
-          onClose={() => setOpenBudget(null)}
-          onBudgetSaved={() => { setToast(t('cat_toast_save')); load(); setOpenBudget(null); }}
-        />
-      )}
+      {/* Always mounted, so the drawer can slide out after the budget is cleared. */}
+      <CategoryDrawer
+        budget={openBudget?.budget}
+        color={openBudget?.color}
+        icon={openBudget?.icon}
+        expenses={expenses}
+        txFailed={failed.expenses}
+        onRetry={load}
+        onClose={() => setOpenBudget(null)}
+        onBudgetSaved={() => { setToast(t('cat_toast_save')); load(); setOpenBudget(null); }}
+      />
 
       <NewCategoryModal
         open={newCatOpen}
@@ -292,5 +301,6 @@ export default function Categories() {
 
       <Toast msg={toast} onDone={() => setToast('')} />
     </div>
+    </IntroContext>
   );
 }

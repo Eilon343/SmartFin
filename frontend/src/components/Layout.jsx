@@ -7,6 +7,7 @@ import Sk from './ui/Skeleton';
 import LoadError from './ui/LoadError';
 import ErrorBoundary from './ui/ErrorBoundary';
 import Drawer from './ui/Drawer';
+import Collapse from './ui/Collapse';
 import LogTransaction from './LogTransaction';
 import WhatsNewModal from './WhatsNewModal';
 import WelcomeModal from './WelcomeModal';
@@ -106,6 +107,12 @@ export default function Layout() {
   const [bannerOpen, setBannerOpen] = useState(shouldShowWhatsNew);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const dismissBanner = useCallback(() => { markWhatsNewSeen(); setBannerOpen(false); }, []);
+  // The button that dismissed it goes with the banner, so focus moves to the page's title.
+  const closeBanner = () => {
+    const h1 = document.querySelector('.main h1');
+    if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }
+    dismissBanner();
+  };
   // null until /api/me answers. Tri-state on purpose: "not yet known" has to be distinct
   // from "not needed", or the what's-new tour flashes up in the gap before the welcome
   // resolves and the new user sees the wrong one first.
@@ -236,7 +243,7 @@ export default function Layout() {
         </div>
 
         <div className="container">
-          {bannerOpen && showWelcome === false && (
+          <Collapse open={bannerOpen && showWelcome === false}>
             <section className="news-banner" aria-labelledby="news-title">
               <Icon name="landmark" size={18} className="news-icon" />
               <div className="news-text">
@@ -244,16 +251,16 @@ export default function Layout() {
                 <p>{t('news_banner_body')}</p>
                 <div className="news-actions">
                   <NavLink to="/settings" className="btn primary" onClick={dismissBanner}>{t('news_banner_setup')}</NavLink>
-                  <button type="button" className="btn ghost" onClick={() => { setWhatsNewOpen(true); dismissBanner(); }}>
+                  <button type="button" className="btn ghost" onClick={() => { closeBanner(); setWhatsNewOpen(true); }}>
                     {t('news_banner_more')}
                   </button>
                 </div>
               </div>
-              <button type="button" className="btn ghost icon row-icon-btn news-close" onClick={dismissBanner} aria-label={t('news_banner_dismiss')}>
+              <button type="button" className="btn ghost icon row-icon-btn news-close" onClick={closeBanner} aria-label={t('news_banner_dismiss')}>
                 <Icon name="x" size={16} />
               </button>
             </section>
-          )}
+          </Collapse>
           {/* Keyed by page, so one that failed does not take the next one down with it. */}
           <ErrorBoundary key={activeNav} fallback={
             <div className="card"><LoadError title={t('page_err')} onRetry={() => window.location.reload()} /></div>

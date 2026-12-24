@@ -1,3 +1,6 @@
+import * as m from 'motion/react-m';
+import FillIn from './FillIn';
+import { barFill } from '../../lib/motion';
 import { budgetTone } from '../../lib/categories';
 
 export function pct(a, b) { return b <= 0 ? 0 : (a / b) * 100; }
@@ -11,9 +14,9 @@ export default function ProgressBar({ value, max, height = 6, label }) {
   const t = budgetTone(raw);
   const p = Math.min(100, Math.max(0, raw));
   return (
-    <div className="pb-track" style={{ height }} role="progressbar" aria-label={label}
+    <FillIn className="pb-track" style={{ height }} role="progressbar" aria-label={label}
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(raw)}>
-      <div className={`pb-fill ${t}`} style={{ width: p + '%' }} />
-    </div>
+      <m.div className={`pb-fill ${t}`} variants={barFill} style={{ width: p + '%' }} />
+    </FillIn>
   );
 }

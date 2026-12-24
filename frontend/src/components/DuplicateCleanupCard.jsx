@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useI18n } from '../context/I18nContext';
 import Icon from './ui/Icon';
 import Toast from './ui/Toast';
+import Collapse from './ui/Collapse';
 import { errorToast } from './ui/toastTone';
 import api from '../api/client';
 import { money } from '../lib/money';
@@ -239,13 +240,14 @@ export default function DuplicateCleanupCard() {
             <div style={{ marginBottom: 12 }}>
               <button
                 className="btn ghost"
+                aria-expanded={showKept}
                 style={{ height: 26, fontSize: 12, paddingInline: 0 }}
                 onClick={() => setShowKept((v) => !v)}
               >
                 <Icon name={showKept ? 'chevron-down' : 'chevron-right'} size={13} />
                 {t('cleanup_kept_toggle').replace('{count}', keptCount)}
               </button>
-              {showKept && (
+              <Collapse open={showKept}>
                 <div className="stack" style={{ gap: 3, marginTop: 6, paddingInlineStart: 18 }}>
                   <span className="muted-2" style={{ fontSize: 12 }}>{t('cleanup_kept_hint')}</span>
                   {keptRows.map((r) => (
@@ -259,7 +261,7 @@ export default function DuplicateCleanupCard() {
                     </span>
                   )}
                 </div>
-              )}
+              </Collapse>
             </div>
           )}
 
@@ -275,7 +277,7 @@ export default function DuplicateCleanupCard() {
               >
                 <Icon name="trash-2" size={13} /> {t('cleanup_remove_btn').replace('{count}', totalSelected)}
               </button>
-              <button className="btn" onClick={() => setExpanded((v) => !v)} disabled={busy}>
+              <button className="btn" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)} disabled={busy}>
                 <Icon name={expanded ? 'chevron-up' : 'sliders-horizontal'} size={13} />
                 {expanded ? t('cleanup_review_hide') : t('cleanup_review_show')}
               </button>
@@ -289,7 +291,7 @@ export default function DuplicateCleanupCard() {
               hundred rows cannot push the rest of Settings off the screen — capped against
               the viewport as well, since a flat 420px is most of a phone screen and would
               leave two nested scrollbars fighting each other. */}
-          {expanded && (
+          <Collapse open={expanded}>
             <div
               style={{
                 marginTop: 6, maxHeight: 'min(420px, 55vh)', overflowY: 'auto',
@@ -314,7 +316,7 @@ export default function DuplicateCleanupCard() {
                 t={t}
               />
             </div>
-          )}
+          </Collapse>
         </>
       )}
 

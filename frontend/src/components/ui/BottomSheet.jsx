@@ -1,9 +1,24 @@
-import { useEffect, useRef } from 'react';
-import useDialogFocus from './useDialogFocus';
+import { useEffect, useSyncExternalStore } from 'react';
+import DialogSurface from './DialogSurface';
+import { ENTER, EXIT, SLIDE_IN, SLIDE_OUT, NONE } from '../../lib/motion';
 
-export default function BottomSheet({ open, onClose, label, children }) {
-  const ref = useRef(null);
-  useDialogFocus(open, ref, onClose);
+// Same breakpoint as index.css: a sheet on a phone, a centred dialog on a wide screen.
+const wide = window.matchMedia('(min-width: 881px)');
+const watchWide = (cb) => { wide.addEventListener('change', cb); return () => wide.removeEventListener('change', cb); };
+
+const sheet = {
+  hidden: { y: '100%', opacity: 1 },
+  shown: { y: 0, opacity: 1, transition: SLIDE_IN },
+  gone: (instant) => ({ y: '100%', opacity: 1, transition: instant ? NONE : SLIDE_OUT }),
+};
+const dialog = {
+  hidden: { y: 10, opacity: 0 },
+  shown: { y: 0, opacity: 1, transition: ENTER },
+  gone: (instant) => ({ y: 10, opacity: 0, transition: instant ? NONE : EXIT }),
+};
+
+export default function BottomSheet({ open, ...props }) {
+  const isWide = useSyncExternalStore(watchWide, () => wide.matches);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -11,13 +26,5 @@ export default function BottomSheet({ open, onClose, label, children }) {
     return () => { document.body.style.overflow = ''; };
   }, [open]);
 
-  if (!open) return null;
-  return (
-    <>
-      <div className="scrim" onClick={onClose} aria-hidden="true" />
-      <div ref={ref} className="bottom-sheet" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
-        {children}
-      </div>
-    </>
-  );
+  return <DialogSurface {...props} open={open} className="bottom-sheet" motion={isWide ? dialog : sheet} />;
 }
