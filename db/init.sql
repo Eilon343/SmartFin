@@ -341,6 +341,21 @@ CREATE TABLE IF NOT EXISTS account_balance_snapshots (
     FOREIGN KEY (user_id) REFERENCES users(user_id)
 );
 
+-- Proactive alerts already raised for the agent API; the UNIQUE key stops repeats (migration 019).
+CREATE TABLE IF NOT EXISTS alert_log (
+    alert_id   BIGINT       AUTO_INCREMENT PRIMARY KEY,
+    user_id    BIGINT       NOT NULL,
+    rule       VARCHAR(40)  NOT NULL,
+    severity   VARCHAR(10)  NOT NULL,
+    dedupe_key VARCHAR(60)  NOT NULL,
+    cycle_key  CHAR(7)      NOT NULL,
+    payload    JSON         NULL,
+    sent_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_alert_occurrence (user_id, rule, dedupe_key),
+    KEY idx_alert_user_sent (user_id, sent_at),
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+);
+
 -- Base categories (user_id NULL = shared across all users)
 -- is_fixed=TRUE for categories that recur as flat monthly costs (not run-rated in forecast)
 INSERT INTO categories (user_id, name, is_base, is_fixed)
