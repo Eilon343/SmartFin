@@ -128,7 +128,8 @@ exports.deleteConnection = async (req, res) => {
 /**
  * The real account balance, as the bank reported it on the latest sync, per account, plus
  * the change since the previous day it was seen. Only bank accounts report one; savings
- * deposits are listed separately and are not part of `current_total`.
+ * deposits are listed separately and are not part of `current_total`, nor are
+ * foreign-currency accounts.
  */
 exports.getBalances = async (req, res) => {
     try {
@@ -180,10 +181,13 @@ function shapeBalances(rows) {
             history: snaps.slice(0, 60).map((s) => ({ date: dayOf(s.snapshot_date), balance: money(s.balance) })).reverse(),
         };
     });
-    const current = accounts.filter((a) => !a.is_savings);
+    // Both totals are shekel figures. Leumi also reports foreign-currency accounts, and adding
+    // $1,000 as if it were ₪1,000 would be wrong; those stay in `accounts` with their currency.
+    const shekel = accounts.filter((a) => a.currency === 'ILS');
+    const current = shekel.filter((a) => !a.is_savings);
     return {
         current_total: current.length ? money(current.reduce((s, a) => s + a.balance, 0)) : null,
-        savings_total: money(accounts.filter((a) => a.is_savings).reduce((s, a) => s + a.balance, 0)),
+        savings_total: money(shekel.filter((a) => a.is_savings).reduce((s, a) => s + a.balance, 0)),
         as_of: current.map((a) => a.as_of).sort().pop() || null,
         accounts,
     };

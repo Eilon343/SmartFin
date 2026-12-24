@@ -223,7 +223,8 @@ function SubscriptionsMini({ subs, failed, onRetry, onTogglePause }) {
 function BalanceCard({ balances }) {
   const { lang, t } = useI18n();
   if (!balances || balances.current_total == null) return null;
-  const current = balances.accounts.filter(a => !a.is_savings);
+  // The accounts behind current_total: shekel only, like the total itself.
+  const current = balances.accounts.filter(a => !a.is_savings && a.currency === 'ILS');
   const change = current.reduce((s, a) => s + (a.change ?? 0), 0);
   const hasChange = current.some(a => a.change != null);
   const asOf = balances.as_of

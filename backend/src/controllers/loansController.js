@@ -3,7 +3,7 @@ const cy = require('../services/cycle');
 const { addMonthsISO } = require('../services/installments');
 const { payeeKey } = require('../services/recurringDetector');
 
-// Loans are MANUAL ENTRY. No supported scraper (israeli-bank-scrapers 6.9) returns loan
+// Loans are MANUAL ENTRY. No supported scraper (israeli-bank-scrapers 6.13) returns loan
 // details — balance, rate and remaining payments are simply not in its output — so the
 // user types them in and updates the balance from their bank statement. What sync DOES
 // see is the monthly repayment debit ("פרעון הלוואה"); GET /loans offers those as

@@ -5,7 +5,7 @@ const { sendPush } = require('../utils/push');
 const { zonedParts, instantAtLocalHour } = require('../utils/zonedTime');
 const bankCompanies = require('../config/bankCompanies');
 const { scrapeAccount, SCRAPER_ERROR_TYPES } = require('./bankScraperService');
-const { ruleCategoryOf, geminiHintOf } = require('./categoryRules');
+const { ruleCategoryOfRow, geminiHintOf } = require('./categoryRules');
 const commitments = require('./commitments');
 const exchange = require('./exchange');
 
@@ -685,7 +685,7 @@ async function runCategorizationDrain() {
             const reason = decisions.get(r.id).reason;
             if (reason === 'loan_disbursement') categoryByRowId.set(r.id, 'Loans');
             else if (reason !== 'reimbursement') {
-                const ruled = ruleCategoryOf(r.description, r.memo);
+                const ruled = ruleCategoryOfRow(r);
                 if (ruled) categoryByRowId.set(r.id, ruled);
             }
         }

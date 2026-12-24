@@ -15,7 +15,7 @@
  *
  * Max adds plan names whenever it launches a product. 'תשלומים צמוד דולר'
  * (dollar-linked installments) is one the library has never known — it is still absent
- * in 6.11.0, the latest release — and it took bank sync down completely and permanently:
+ * in 6.13.3, the pinned release — and it took bank sync down completely and permanently:
  * the scheduler retried hourly, hit the same row, and failed the same way every time.
  *
  * The library exports only the scraper factory, so the mapping cannot be overridden from
