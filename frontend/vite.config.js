@@ -79,15 +79,6 @@ export default defineConfig({
         importScripts: [`/push-sw.js?v=${pkg.version}`],
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'google-fonts-cache',
-              expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          {
             // API calls: always try network first, fall back to cache
             urlPattern: /\/api\/.*/i,
             handler: 'NetworkFirst',
@@ -104,6 +95,9 @@ export default defineConfig({
         // reach the server, not get answered with the SPA shell by the service worker.
         navigateFallbackDenylist: [/^\/api\//, /^\/webhook\//, /^\/version\.json$/],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        // Scripts the interface is not written in. A browser still fetches one if a merchant's
+        // name needs it; it is only not downloaded in advance by everyone.
+        globIgnores: ['**/*-{cyrillic,greek,vietnamese}-*.woff2'],
       },
     }),
   ],

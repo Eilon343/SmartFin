@@ -121,7 +121,7 @@ export default function Login() {
       <button
         type="button"
         onClick={() => setLang(lang === 'he' ? 'en' : 'he')}
-        style={styles.langBtn}
+        className="tap" style={styles.langBtn}
         aria-label={lang === 'he' ? 'Switch to English' : 'החלף לעברית'}
       >
         <Icon name="languages" size={14} />
@@ -141,6 +141,7 @@ export default function Login() {
               key={m}
               type="button"
               role="tab"
+              className="tap"
               aria-selected={mode === m}
               onClick={() => switchMode(m)}
               style={{ ...styles.tab, ...(mode === m ? styles.tabActive : null) }}
@@ -250,7 +251,7 @@ export default function Login() {
               when the address matches. Not offered in the iOS app, where Google cannot complete. */}
           {!isSignup && !isIOSStandalone && (
             <div style={{ textAlign: 'start' }}>
-              <button type="button" style={styles.linkBtn} aria-expanded={forgotOpen} onClick={() => setForgotOpen(v => !v)}>
+              <button type="button" className="tap" style={styles.linkBtn} aria-expanded={forgotOpen} onClick={() => setForgotOpen(v => !v)}>
                 {t('auth_forgot')}
               </button>
               {forgotOpen && <p className="muted" style={{ margin: '6px 0 0', fontSize: 13, lineHeight: 1.5 }}>{t('auth_forgot_body')}</p>}
@@ -301,7 +302,7 @@ export default function Login() {
           </span>
           <button
             type="button"
-            style={styles.linkBtn}
+            className="tap" style={styles.linkBtn}
             onClick={() => switchMode(isSignup ? 'signin' : 'signup')}
           >
             {t(isSignup ? 'auth_tab_signin' : 'auth_tab_signup')}

@@ -28,10 +28,12 @@ export default function GoalRing({ celebrate = false, onCelebrated, ...ring }) {
         const { default: confetti } = await import('canvas-confetti');
         const box = ref.current?.getBoundingClientRect();
         if (cancelled || !box) return;
+        // The canvas cannot read a CSS variable, so the hue is resolved first.
+        const hue = color.startsWith('var(') ? getComputedStyle(ref.current).getPropertyValue(color.slice(4, -1)).trim() : color;
         fire = confetti.create(undefined, { resize: true });
         await fire({
           particleCount: 44, spread: 80, startVelocity: 20, gravity: 0.8, ticks: 110, scalar: 0.75,
-          colors: [color, '#10b981', '#ffffff'], disableForReducedMotion: true, zIndex: 90,
+          colors: [hue, '#10b981', '#ffffff'], disableForReducedMotion: true, zIndex: 90,
           origin: { x: (box.left + box.width / 2) / window.innerWidth, y: (box.top + box.height / 2) / window.innerHeight },
         });
         if (!cancelled) doneRef.current?.();

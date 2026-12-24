@@ -72,11 +72,21 @@ function PublicRoute({ children }) {
   return isAuthenticated ? <Navigate to={state?.from || '/'} replace /> : children;
 }
 
-export default function App() {
+// Google's script is fetched by the provider, so it lives here and not around the whole app:
+// someone already signed in makes no call to Google. Signed out always leads to this page,
+// so the silent sign-in still runs whichever address was opened.
+function SignIn() {
   return (
     <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID || ''}>
+      <AutoGoogleAuth />
+      <Login />
+    </GoogleOAuthProvider>
+  );
+}
+
+export default function App() {
+  return (
       <AuthProvider>
-        <AutoGoogleAuth />
         <ThemeProvider>
           <I18nProvider>
             {/* Inside AuthProvider: the settings fetch is authenticated. */}
@@ -85,7 +95,7 @@ export default function App() {
             <ConfirmProvider>
             <BrowserRouter>
               <Routes>
-              <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
+              <Route path="/login" element={<PublicRoute><SignIn /></PublicRoute>} />
               <Route path="/" element={<PrivateRoute><Layout /></PrivateRoute>}>
                 <Route index element={<Dashboard />} />
                 <Route path="categories" element={<Categories />} />
@@ -106,6 +116,5 @@ export default function App() {
           </I18nProvider>
         </ThemeProvider>
       </AuthProvider>
-    </GoogleOAuthProvider>
   );
 }

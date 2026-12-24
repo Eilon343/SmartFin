@@ -592,7 +592,8 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; min-height:
 .log-cats-err { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--text-1); }
 .log-foot { padding: 12px 20px calc(20px + env(safe-area-inset-bottom, 0px)); }
 .log-save { width: 100%; height: 52px; font-size: 16px; border-radius: 14px; justify-content: center; }
-.log-save[data-invalid] { opacity: .55; }
+/* Quieter until the form is complete, but still readable: pressing it says what is missing. */
+.btn.log-save[data-invalid] { background: var(--hover-bg-2); color: var(--text-1); border-color: var(--line-2); }
 
 /* toast */
 .toast {
@@ -876,3 +877,27 @@ a.btn { text-decoration: none; }
 /* An amount with its currency (AmountField) */
 .amt-field { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 8px; }
 .amt-field-note { margin: 0; font-size: 13px; }
+
+/* A chip whose text is a sentence: on a narrow phone it takes a second line. */
+.chip.wrap { white-space: normal; text-align: start; border-radius: 14px; }
+.chip.wrap svg { flex-shrink: 0; }
+
+/* ── Insights: daily spending chart ── */
+/* pan-y: a sideways drag reads the days, an up or down one still scrolls the page. */
+.mom-plot { position: relative; margin-top: 12px; border-radius: 8px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.mom-plot:focus-within { outline: 2px solid var(--emerald); outline-offset: 4px; }
+.mom-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.mom-label { position: absolute; display: flex; gap: 8px; pointer-events: none; white-space: nowrap; padding: 6px 10px; border-radius: 8px;
+  font-size: var(--fs-xs); background: var(--card-2); border: 1px solid var(--line-2); }
+
+/* ── Keyboard: past the menu, and where a new page starts ── */
+.skip-link { position: fixed; top: 12px; inset-inline-start: 12px; z-index: 90; }
+.skip-link:not(:focus) { transform: translateY(-80px); }
+.main:focus { outline: none; }
+
+/* ── Touch: 44px for anything a thumb presses, whatever height the mouse version has ── */
+.tap { min-height: 24px; }
+@media (pointer: coarse) {
+  .btn, .tap, .input, .select, .log-chip, .link-more, .nav-item { min-height: 44px; }
+  .btn.icon { min-width: 44px; }
+}

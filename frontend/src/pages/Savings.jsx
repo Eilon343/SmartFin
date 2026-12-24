@@ -13,7 +13,7 @@ import Toast from '../components/ui/Toast';
 import { pct } from '../components/ui/ProgressBar';
 import Sk from '../components/ui/Skeleton';
 import { money as fmt } from '../lib/money';
-import { reachesTarget } from '../lib/goals';
+import { reachesTarget, goalColor } from '../lib/goals';
 import { IntroContext, useIntro } from '../lib/intro';
 import { barFill } from '../lib/motion';
 import FillIn from '../components/ui/FillIn';
@@ -21,7 +21,6 @@ import * as m from 'motion/react-m';
 import { useConfirm } from '../context/ConfirmContext';
 import { errorToast } from '../components/ui/toastTone';
 
-const GOAL_COLORS = ['#6366f1','#10b981','#f472b6','#f59e0b','#fb7185','#22d3ee','#a78bfa','#34d399'];
 
 // One line per goal: how much goes in each month and when that reaches the target.
 function goalPace(g, t, lang) {
@@ -142,8 +141,8 @@ function InvestmentCard({ g, t, lang, onContribute, onEdit, onDelete, historyOpe
 }
 
 /* -------- Target goal card -------- */
-function GoalCard({ g, idx, celebrate, onCelebrated, t, lang, onContribute, onEdit, onDelete, historyOpen, history, onToggleHistory, onLoadHistory }) {
-  const color = GOAL_COLORS[idx % GOAL_COLORS.length];
+function GoalCard({ g, celebrate, onCelebrated, t, lang, onContribute, onEdit, onDelete, historyOpen, history, onToggleHistory, onLoadHistory }) {
+  const color = goalColor(g.goal_id);
   const p     = pct(g.saved_amount, g.target_amount || 1);
   return (
     <div className="card card-pad-lg">
@@ -169,8 +168,8 @@ function GoalCard({ g, idx, celebrate, onCelebrated, t, lang, onContribute, onEd
           <FillIn className="pb-track" style={{ height: 4, marginBottom: 5 }}>
             <m.div className="pb-fill" variants={barFill} style={{ width: Math.min(100, p) + '%', background: color }} />
           </FillIn>
-          <div className="between">
-            <span className="muted" style={{ fontSize: 12 }}>{goalPace(g, t, lang)}</span>
+          <div className="between" style={{ flexWrap: 'wrap' }}>
+            <span className="muted" style={{ fontSize: 12, flex: '1 1 150px' }}>{goalPace(g, t, lang)}</span>
             <div className="row" style={{ gap: 2 }}>
               <button className="btn ghost icon row-icon-btn" style={{ color: 'var(--text-2)' }}
                       title={historyOpen ? t('sav_hide_history') : t('sav_history')}
@@ -419,12 +418,12 @@ export default function Savings() {
                   <Icon name="target" size={11} /> {t('sav_section_goals')}
                 </span>
               )}
-              {targetGoals.map((g, i) => (
+              {targetGoals.map((g) => (
                 <GoalCard
                   key={g.goal_id}
                   celebrate={reachedId === g.goal_id && g.saved_amount >= g.target_amount}
                   onCelebrated={() => setReachedId(null)}
-                  g={g} idx={i} t={t} lang={lang}
+                  g={g} t={t} lang={lang}
                   onContribute={openContribute}
                   onEdit={openEdit}
                   onDelete={handleDelete}

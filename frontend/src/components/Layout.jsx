@@ -1,4 +1,4 @@
-import { Suspense, useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
@@ -133,6 +133,18 @@ export default function Layout() {
     document.title = pageTitle ? `${pageTitle} · SmartFin` : 'SmartFin';
   }, [pageTitle]);
 
+  // A new page starts at its content. Focus used to stay on the menu link, so a keyboard user
+  // walked the whole menu again and a screen reader said nothing had changed. <main> itself
+  // takes it (named after the page), because its title may still be loading.
+  const mainRef = useRef(null);
+  const { pathname } = useLocation();
+  const shownPath = useRef(pathname);
+  useEffect(() => {
+    if (shownPath.current === pathname) return;
+    shownPath.current = pathname;
+    mainRef.current?.focus({ preventScroll: true });
+  }, [pathname]);
+
   // Comes from the JWT, so it is available in the same render that authentication lands.
   const userId = user?.user_id;
 
@@ -214,6 +226,10 @@ export default function Layout() {
 
   return (
     <div className="app">
+      {/* Not a plain #main link: Settings reads the address's hash. */}
+      <a href="#main" className="btn skip-link" onClick={(e) => { e.preventDefault(); mainRef.current?.focus(); }}>
+        {t('skip_to_content')}
+      </a>
       {/* ── Desktop sidebar ── */}
       <aside className="sidebar">
         <div className="sidebar-brand">
@@ -240,7 +256,7 @@ export default function Layout() {
       </aside>
 
       {/* ── Main content ── */}
-      <main className="main">
+      <main className="main" id="main" ref={mainRef} tabIndex={-1} aria-label={pageTitle || undefined}>
         <div className="topbar-mobile">
           <BrandMark size={28} />
           <span className="brand-name">SmartFin</span>

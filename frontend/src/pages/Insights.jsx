@@ -136,17 +136,29 @@ function MomentumChart({ data, t }) {
     : '';
   const idealEnd = [x(data.days_in_cycle - 1), y(target)];
 
-  const [hover, setHover] = useState(null);
-  const svgRef = useRef(null);
-  const onMove = (e) => {
-    if (!svgRef.current) return;
-    const rect = svgRef.current.getBoundingClientRect();
+  // The day being read (an index), by mouse, finger or keyboard. Days still to come have
+  // nothing to show, so the last one with spending is as far as any of them goes.
+  const lastDay = cum.findLastIndex(v => v != null);
+  const [picked, setPicked] = useState(null);
+  const day = picked == null || lastDay < 0 ? null : Math.min(picked, lastDay);
+  const plotRef = useRef(null);
+  const pickAt = (e) => {
+    if (lastDay < 0) return;
+    const rect = plotRef.current.getBoundingClientRect();
     const px = ((e.clientX - rect.left) / rect.width) * W;
-    const day = Math.round(((px - padL) / innerW) * (data.days_in_cycle - 1));
-    const clamped = Math.max(0, Math.min(data.days_in_cycle - 1, day));
-    if (cum[clamped] != null) setHover({ day: clamped, value: cum[clamped] });
-    else setHover(null);
+    const at = Math.round(((px - padL) / innerW) * (data.days_in_cycle - 1));
+    setPicked(Math.max(0, Math.min(lastDay, at)));
   };
+  // A finger leaves the chart the moment it lifts, so what a tap showed stays until a tap
+  // somewhere else. A mouse clears it by leaving.
+  useEffect(() => {
+    if (picked == null) return undefined;
+    const outside = (e) => { if (!plotRef.current?.contains(e.target)) setPicked(null); };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [picked]);
+  // The label sits in the half of the chart the line is not in, so it never covers the point.
+  const labelLow = day != null && y(cum[day]) < padT + innerH / 2;
 
   const isOver = overUnder > 0;
 
@@ -179,14 +191,15 @@ function MomentumChart({ data, t }) {
         )}
       </div>
 
-      <div style={{ marginTop: 12, position: 'relative' }}>
+      <div ref={plotRef} className="mom-plot"
+           onPointerDown={pickAt} onPointerMove={pickAt} onPointerCancel={() => setPicked(null)}
+           onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPicked(null); }}>
         {/* Uniform scaling. With preserveAspectRatio="none" the 720-wide viewBox was squeezed
             to the phone's ~360px while the height was held at 220, which stretched every
             axis label and the "ideal pace" note vertically into unreadably narrow type. */}
-        <FillIn as="svg" ref={svgRef} viewBox={`0 0 ${W} ${H}`}
+        <FillIn as="svg" aria-hidden="true" viewBox={`0 0 ${W} ${H}`}
              // The chart runs left to right in Hebrew too; without this its labels anchor backwards.
-             style={{ width: '100%', height: 'auto', display: 'block', direction: 'ltr' }}
-             onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
+             style={{ width: '100%', height: 'auto', display: 'block', direction: 'ltr' }}>
           <defs>
             <linearGradient id="mom-fill" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="var(--emerald)" stopOpacity="0.28" />
@@ -239,27 +252,37 @@ function MomentumChart({ data, t }) {
             </g>
           )}
 
-          {hover && cum[hover.day] != null && (
+          {day != null && (
             <g>
-              <line x1={x(hover.day)} x2={x(hover.day)} y1={padT} y2={padT + innerH}
+              <line x1={x(day)} x2={x(day)} y1={padT} y2={padT + innerH}
                     stroke="var(--text-2)" strokeWidth="1" opacity="0.4" />
-              <circle cx={x(hover.day)} cy={y(hover.value)} r="4"
+              <circle cx={x(day)} cy={y(cum[day])} r="4"
                       fill="var(--card)" stroke="var(--emerald)" strokeWidth="2" />
             </g>
           )}
         </FillIn>
 
-        {hover && (
-          <div style={{
-            position: 'absolute', top: 8, left: 0, pointerEvents: 'none',
-            transform: `translateX(${(x(hover.day) / W) * 100}%) translateX(-50%)`,
-            background: 'var(--card-2, var(--card))', border: '1px solid var(--line-2)',
-            padding: '6px 10px', borderRadius: 8, fontSize: 12,
-            boxShadow: '0 4px 12px rgba(0,0,0,0.08)', whiteSpace: 'nowrap',
+        {/* What the keyboard and screen readers use: one arrow key press, or one swipe, per day. */}
+        {lastDay >= 0 && (
+          <input type="range" className="mom-range" dir="ltr" min={1} max={lastDay + 1} step={1}
+            value={(day ?? lastDay) + 1}
+            aria-label={t('ins_mom_by_day')}
+            aria-valuetext={`${t('ins_mom_day')} ${(day ?? lastDay) + 1}: ${fmt(cum[day ?? lastDay])}`}
+            onChange={(e) => setPicked(Number(e.target.value) - 1)}
+            onFocus={() => setPicked(p => p ?? lastDay)}
+            onBlur={() => setPicked(null)}
+            onKeyDown={(e) => { if (e.key === 'Escape') setPicked(null); }} />
+        )}
+
+        {day != null && (
+          <div className="mom-label" aria-hidden="true" style={{
+            // Shifted back by the same share of its own width, so it stays inside at both ends.
+            left: `${(x(day) / W) * 100}%`, transform: `translateX(-${(x(day) / W) * 100}%)`,
+            ...(labelLow ? { bottom: `${((padB + 8) / H) * 100}%` } : { top: 8 }),
           }}>
-            <span className="muted-2">{t('ins_mom_day')} {hover.day + 1}</span>
-            <span className="mono tnum" style={{ fontWeight: 700, marginInlineStart: 8 }} dir="ltr">
-              {fmt(hover.value)}
+            <span className="muted-2">{t('ins_mom_day')} {day + 1}</span>
+            <span className="mono tnum" style={{ fontWeight: 700 }} dir="ltr">
+              {fmt(cum[day])}
             </span>
           </div>
         )}

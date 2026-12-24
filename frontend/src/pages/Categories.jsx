@@ -47,7 +47,7 @@ function CategoryCard({ budget, color, icon, onOpen, cycleDay, cycleDays }) {
           <span className="mono tnum" style={{ fontSize: 14, fontWeight: 600 }} dir="ltr">{fmt(budget.spent)}</span>
           {hasLimit && <span className="mono tnum muted" style={{ fontSize: 12 }} dir="ltr">/ {fmt(budget.effective_limit)}</span>}
         </div>
-        {hasLimit && <ProgressBar value={budget.spent} max={budget.effective_limit} />}
+        {hasLimit && <ProgressBar value={budget.spent} max={budget.effective_limit} label={t(budget.category) || budget.category} />}
         {hasLimit && (
           <div className="between" style={{ marginTop: 8 }}>
             <span style={{ color: colorMap[toneVal], fontSize: 13, fontWeight: 600 }}>
@@ -249,7 +249,7 @@ export default function Categories() {
               {totalBudget > 0 && <span className="muted"> / {fmt(totalBudget)}</span>}
             </span>
           </div>
-          {totalBudget > 0 && <ProgressBar value={budgetedSpent} max={totalBudget} height={8} />}
+          {totalBudget > 0 && <ProgressBar value={budgetedSpent} max={totalBudget} height={8} label={t('cat_budgeted_spend')} />}
           {totalBudget > 0 && (
             <div className="row" style={{ marginTop: 12, gap: 16, flexWrap: 'wrap', fontSize: 13 }}>
               <span className="muted">

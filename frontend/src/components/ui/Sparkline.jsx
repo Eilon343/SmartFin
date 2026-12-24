@@ -15,7 +15,7 @@ export default function Sparkline({ data, color = '#10b981', height = 56 }) {
   const fill = `${d} L${w},${h} L0,${h} Z`;
   const id = `g-${color.replace(/[^a-zA-Z0-9]/g, '')}`;
   return (
-    <FillIn as="svg" className="spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
+    <FillIn as="svg" className="spark" aria-hidden="true" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
       <defs>
         <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={color} stopOpacity="0.32" />

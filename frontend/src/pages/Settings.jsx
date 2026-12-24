@@ -130,6 +130,7 @@ function ThemeToggle() {
   const isDark = theme === 'dark';
   return (
     <button
+      className="tap"
       onClick={() => setTheme(isDark ? 'light' : 'dark')}
       style={{
         display: 'inline-flex', alignItems: 'center', gap: 8,

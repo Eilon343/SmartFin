@@ -239,7 +239,6 @@ export default function LogTransaction({ open, onClose, onSaved }) {
             type="submit"
             className="btn primary log-save"
             disabled={saving}
-            aria-disabled={!valid || undefined}
             data-invalid={!valid || undefined}
           >
             <Icon name="check" size={16} />

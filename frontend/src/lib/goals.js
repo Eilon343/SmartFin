@@ -6,3 +6,12 @@ export function reachesTarget(goal, amount) {
   const target = agorot(goal.target_amount);
   return agorot(goal.saved_amount) < target && agorot(goal.saved_amount) + agorot(amount) >= target;
 }
+
+/**
+ * A goal's hue, the same on the Dashboard and on Savings whatever order they list it in.
+ * From the --cat hues like the categories, which follow the theme and leave out the green,
+ * amber and red of budget status. The eighth is skipped: as a thick ring its olive reads green.
+ */
+export function goalColor(goalId) {
+  return `var(--cat-${(Math.abs(Number(goalId)) || 0) % 7 + 1})`;
+}

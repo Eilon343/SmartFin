@@ -4,7 +4,7 @@ import api from '../api/client';
 import Icon from '../components/ui/Icon';
 import ProgressBar, { pct, tone } from '../components/ui/ProgressBar';
 import GoalRing from '../components/ui/GoalRing';
-import { reachesTarget } from '../lib/goals';
+import { reachesTarget, goalColor } from '../lib/goals';
 import Sparkline from '../components/ui/Sparkline';
 import PageHeader from '../components/ui/PageHeader';
 import CategoryDrawer from '../components/CategoryDrawer';
@@ -76,7 +76,7 @@ function CategoryCard({ budget, color, icon, onOpen }) {
           </span>
         )}
       </div>
-      {hasLimit && <ProgressBar value={budget.spent} max={budget.effective_limit} height={5} />}
+      {hasLimit && <ProgressBar value={budget.spent} max={budget.effective_limit} height={5} label={t(budget.category) || budget.category} />}
       {hasLimit && (
         <div style={{ marginTop: 8 }}>
           <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.04em', color: barColor }}>
@@ -94,8 +94,6 @@ function CategoryCard({ budget, color, icon, onOpen }) {
 }
 
 /* -------- Savings card -------- */
-const GOAL_COLORS = ['#6366f1', '#10b981', '#f472b6', '#f59e0b', '#fb7185', '#22d3ee'];
-
 function SavingsCard({ goals, failed, onRetry, reachedId, onCelebrated, onContribute, onEdit, onNew }) {
   const { t } = useI18n();
   return (
@@ -110,8 +108,8 @@ function SavingsCard({ goals, failed, onRetry, reachedId, onCelebrated, onContri
         </div>
       </div>
       <div>
-        {goals.map((g, i) => {
-          const color = GOAL_COLORS[i % GOAL_COLORS.length];
+        {goals.map((g) => {
+          const color = goalColor(g.goal_id);
           const p = pct(g.saved_amount, g.target_amount);
           return (
             <div key={g.goal_id} className="goal">
@@ -188,7 +186,7 @@ function SubscriptionsMini({ subs, failed, onRetry, onTogglePause }) {
       </div>
       <div style={{ flex: 1 }}>
         {subs.slice(0, 5).map(s => (
-          <div key={s.subscription_id} className="sub-row" style={{ gridTemplateColumns: '36px minmax(0, 1fr) auto 40px' }}>
+          <div key={s.subscription_id} className="sub-row" style={{ gridTemplateColumns: '36px minmax(0, 1fr) auto auto' }}>
             <div style={{ width: 36, height: 36, borderRadius: 9, background: 'var(--hover-bg-2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Icon name={subIcon(s.name)} size={15} color="var(--text-1)" />
             </div>
@@ -374,7 +372,7 @@ function TransactionsTable({ expenses, failed, onRetry }) {
             {e.is_virtual ? (
               <span className="vr virtual">{t('tx_savings')}</span>
             ) : e.source === 'bank_sync' ? (
-              <span className="vr" style={{ background: '#1a1a1a', color: '#f5f5f7', fontSize: 12, fontWeight: 600 }}>{t('tx_bank_sync')}</span>
+              <span className="vr src-bank"><Icon name="landmark" size={11} /> {t('tx_bank_sync')}</span>
             ) : e.source === 'apple_pay' ? (
               <span className="vr" style={{ background: 'var(--hover-bg-2)', color: 'var(--text-1)', fontSize: 12 }}>Apple Pay</span>
             ) : e.source === 'bot' ? (
@@ -568,7 +566,7 @@ function NetPosition({ pnl, expenses, txFailed }) {
               zero, and a ratio against a near-zero base printed "+1011.4%". */}
           {lastNet != null && prevMonthName && (
             <div className="row" style={{ gap: 8, marginTop: 4, fontSize: 14 }}>
-              <span className={`chip ${Math.round(diff) === 0 ? '' : up ? 'up' : 'down'}`} style={{ fontWeight: 600, fontSize: 13 }}>
+              <span className={`chip wrap ${Math.round(diff) === 0 ? '' : up ? 'up' : 'down'}`} style={{ fontWeight: 600, fontSize: 13 }}>
                 <Icon name={Math.round(diff) === 0 ? 'minus' : up ? 'trending-up' : 'trending-down'} size={13} />
                 {Math.round(diff) === 0
                   ? t('dash_delta_same_mtd').replace('{month}', prevMonthName)
