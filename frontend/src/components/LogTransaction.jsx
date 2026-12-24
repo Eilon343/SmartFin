@@ -106,14 +106,13 @@ export default function LogTransaction({ open, onClose, onSaved }) {
           date: day,
         }));
       } else {
-        // income.month records which month's income this is; the backend maps it onto the
-        // financial cycle through salary_day (see incomeMonthOf), so the literal month is right.
+        // The day it arrived; the server works out which cycle that is in.
         ({ data: { income_id: id } } = await api.post('/income', {
           amount: amt,
           currency: 'ILS',
           source: description.trim() || t('log_income'),
           type: 'variable',
-          month: day.slice(0, 7),
+          date: day,
         }));
       }
       // Layout confirms the save with an Undo, so a mistyped amount is one tap from gone.

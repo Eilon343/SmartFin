@@ -218,12 +218,39 @@ function SubscriptionsMini({ subs, failed, onRetry, onTogglePause }) {
   );
 }
 
+/* -------- What the totals are missing -------- */
+// A total with something missing looks exactly like a right one, so it is said here, above the
+// figures. Nothing is shown when nothing is missing.
+function MissingData({ health, charges = [] }) {
+  const { lang, t } = useI18n();
+  const day = (d) => new Date(d).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-GB', { day: 'numeric', month: 'short' });
+  const lines = [
+    ...(health?.stale_connections || []).map(c => t(c.last_sync_at ? 'miss_stale' : 'miss_never')
+      .replace('{name}', () => c.name).replace('{date}', () => (c.last_sync_at ? day(c.last_sync_at) : ''))),
+    health?.failed_imports > 0 && t('miss_failed').replace('{n}', health.failed_imports),
+    ...(health?.unconverted || []).slice(0, 3).map(r => t('miss_currency')
+      .replace('{name}', () => r.description || '').replace('{amount}', () => `\u2066${r.original_currency} ${r.original_amount}\u2069`)),
+    health?.unconverted?.length > 3 && t('miss_currency_more').replace('{n}', health.unconverted.length - 3),
+    ...charges.map(c => t('miss_charge').replace('{name}', () => c.name).replace('{amount}', () => fmt(c.amount)).replace('{date}', () => day(c.due))),
+  ].filter(Boolean);
+  if (lines.length === 0) return null;
+  return (
+    <section className="card card-pad" role="status" style={{ marginBottom: 22, borderInlineStart: '3px solid var(--amber)' }}>
+      <h2 className="meta-label row" style={{ gap: 6 }}><Icon name="alert-circle" size={14} color="var(--amber)" /> {t('miss_title')}</h2>
+      <ul className="stack" style={{ gap: 6, margin: '8px 0 0', paddingInlineStart: 18, fontSize: 'var(--fs-meta)' }}>
+        {lines.map(l => <li key={l}>{l}</li>)}
+      </ul>
+    </section>
+  );
+}
+
 /* -------- Account balance (real, from the bank) -------- */
 // What the bank itself reported on the latest sync — not a SmartFin calculation.
 function BalanceCard({ balances }) {
   const { lang, t } = useI18n();
-  if (!balances || balances.current_total == null) return null;
-  // The accounts behind current_total: shekel only, like the total itself.
+  const foreign = balances?.foreign_totals || [];
+  if (!balances || (balances.current_total == null && foreign.length === 0)) return null;
+  // The shekel accounts, which are what the total adds up. Other currencies are listed apart.
   const current = balances.accounts.filter(a => !a.is_savings && a.currency === 'ILS');
   const change = current.reduce((s, a) => s + (a.change ?? 0), 0);
   const hasChange = current.some(a => a.change != null);
@@ -236,7 +263,9 @@ function BalanceCard({ balances }) {
       <div className="between" style={{ gap: 12, flexWrap: 'wrap' }}>
         <div className="stack">
           <span className="meta-label">{t('bal_title')}</span>
-          <span className="big-num" style={{ fontSize: 'var(--fs-xl)', marginTop: 6 }} dir="ltr">{fmt(balances.current_total, 0)}</span>
+          <span className="big-num" style={{ fontSize: 'var(--fs-xl)', marginTop: 6 }} dir="ltr">
+            {balances.current_total == null ? foreign.map(f => `${f.currency} ${f.balance.toLocaleString('en-US')}`).join(' · ') : fmt(balances.current_total, 0)}
+          </span>
           <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>
             {current.map(a => `${a.bank}${a.account ? ` ··${a.account}` : ''}`).join(' · ')}{asOf ? ` · ${t('bal_as_of')} ${asOf}` : ''}
           </span>
@@ -249,6 +278,11 @@ function BalanceCard({ balances }) {
               {prevDate ? ` ${t('bal_since')} ${prevDate}` : ''}
             </span>
           )}
+          {balances.current_total != null && foreign.map(f => (
+            <span key={f.currency} className="muted mono" style={{ fontSize: 'var(--fs-xs)' }} dir="ltr">
+              {f.currency} {f.balance.toLocaleString('en-US')}
+            </span>
+          ))}
           {balances.savings_total > 0 && (
             <span className="muted" style={{ fontSize: 'var(--fs-xs)' }}>
               {t('bal_savings')}: <span className="mono" dir="ltr">{fmt(balances.savings_total, 0)}</span>
@@ -688,6 +722,7 @@ export default function Dashboard() {
   const [reachedId, setReachedId] = useState(null); // goal this visit's deposit completed
   const [contributeGoal, setContributeGoal] = useState(null);
   const [contributeOpen, setContributeOpen] = useState(false);
+  const [health, setHealth] = useState(null);
   const [toast, setToast] = useState('');
   const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [editGoal, setEditGoal] = useState(null);
@@ -727,7 +762,8 @@ export default function Dashboard() {
       api.get('/savings', { signal }),
       api.get('/recurring', { signal }),
       api.get('/bank-connections/balances', { signal }),
-    ]).then(([p, prevP, b, e, inc, s, g, rec, bal]) => {
+      api.get('/data-health', { signal }),
+    ]).then(([p, prevP, b, e, inc, s, g, rec, bal, health]) => {
       if (signal.aborted) return;
       // allSettled means a dead network produces seven silent rejections and a page of
       // zeros — indistinguishable from a month with nothing in it, which is how a phone
@@ -764,6 +800,7 @@ export default function Dashboard() {
       if (g.status === 'fulfilled') setGoals(Array.isArray(g.value.data) ? g.value.data : []);
       if (rec.status === 'fulfilled') setRecurring(rec.value.data);
       if (bal.status === 'fulfilled') setBalances(bal.value.data);
+      if (health.status === 'fulfilled') setHealth(health.value.data);
     }).finally(() => { if (!signal.aborted) setLoading(false); });
   }, [month, settings]);
 
@@ -924,6 +961,8 @@ export default function Dashboard() {
       <div style={{ marginBottom: 20 }}>
         <PeriodPicker options={recentMonths} value={month} onChange={setMonth} />
       </div>
+
+      <MissingData health={health} charges={pnl?.missing_charges} />
 
       {noIncomeYet
         ? <FirstSteps pnl={pnl} />

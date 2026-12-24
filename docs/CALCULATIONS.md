@@ -47,12 +47,20 @@ Three consequences worth holding onto:
   `DAY()` of the same shifted date is the day's index *within* its cycle. Exact only for an
   anchor that exists in every month, which is why the setting is restricted to **1–28**.
 
-`income` has no day column, only `income.month`. The salary day is therefore a second
-setting: income tagged month `M` is treated as arriving on `M`-`salary_day`, and exactly one
-such date falls inside any cycle — so the mapping is key-to-key, not a scan.
-With `salary_day ≥ anchor` a cycle takes its own start month; below the anchor it takes the
-next one (anchor 10 / payday 5: the cycle 10 Sep – 9 Oct is funded by October's salary, paid
-Oct 5).
+Income is read by its `income.month` tag. The salary day is the second setting that maps the
+tag to a cycle, key to key: with `salary_day ≥ anchor` a cycle takes its own start month; below
+the anchor it takes the next one (anchor 10 / payday 5: the cycle 10 Sep – 9 Oct is funded by
+October's salary, paid Oct 5).
+
+For a payment with a known date the tag is **derived from that date** (`income.counted_on`,
+`services/incomeCycles.js`): imported rows, rows logged for a day, and rows from the bot. A
+salary that repeats monthly and is paid up to 5 days before the boundary counts in the cycle of
+its payday, so a payday brought forward past a weekend does not put two salaries in one cycle.
+`counted_on` is NULL when the user picked the month, and then the tag is left alone.
+
+**Today is the Israeli date** (`cycle.todayISO`, `todayISO`'s twin `today_local` in the bot). The
+containers run on UTC, where it is still yesterday until 02:00 or 03:00. Rows logged in those
+hours are stamped with the Israeli day (`nowForSql`).
 
 **Defaults are `anchor = 1`, `salary_day = 1`**, under which a cycle is exactly the calendar
 month, the shift is 0, and `income_month` is the key itself — so every formula below reduces
@@ -85,12 +93,12 @@ change in habits. The denominator remains `months_with_data` everywhere.
 
 `expenseController.getPnL`. One request returns both an **actuals** figure and a **forecast** figure.
 
-### Inputs (6 parallel queries)
+### Inputs
 
 | Field | Query | Notes |
 |---|---|---|
 | `fixed_sum` / `variable_sum` | `expenses` for the month, `is_virtual = FALSE`, grouped by `categories.is_fixed` | NULL category → treated as **variable** |
-| `subscription_total` | `subscriptions` active + not paused, **only those not yet billed in `month`** | see below |
+| `subscription_total` | `subscriptions` active + not paused, **only those still to be charged** | see below |
 | `savings_allocation` | `expenses` where `is_virtual = TRUE` | actual transfers into savings goals |
 | `fixed_income` | `income` where `type='fixed' AND month = ?` | `income.month` is a `YYYY-MM` column, not a date |
 | `variable_actual` | `income` where `type='variable' AND month = ?` | |
@@ -104,7 +112,8 @@ Expenses are dated by `created_at`, so any importer must set it explicitly from 
 
 ```
 current_net_pnl   = (fixed_income + variable_actual) − total_expenses − savings_allocation
-forecasted_net_pnl = projected_income − projected_expenses − subscription_total − savings_allocation
+forecasted_net_pnl = projected_income − projected_expenses − commitments_ahead − savings_allocation
+commitments_ahead  = subscription_total + installments_ahead + loan_payments_ahead + scheduled_ahead + fixed_ahead
 ```
 
 - **`current_net_pnl` is actuals only.** Subscriptions are deliberately *not* subtracted here — they represent money that hasn't moved yet, and including them broke the month-over-month delta (a past month always scores 0 subscriptions, so the current month looked artificially worse).
@@ -112,20 +121,19 @@ forecasted_net_pnl = projected_income − projected_expenses − subscription_to
 ### Income projection
 
 ```
-projected_income = fixed_income + max(variable_actual, variable_actual + μ_income × (D − d)/D)
+projected_income = received + stillExpected(income of the last cycles)
 ```
 
-This replaced `fixed_income + max(variable_actual, variable_avg)`. That `max` was a **floor, not
-an estimator**: late in the month it quietly propped a genuinely bad income month back up to the
-average, so the forecast could never warn anyone their income had fallen short. Adding the
-still-expected remainder to what has actually arrived is the unbiased conditional expectation,
-and it lets a weak month read as weak. The outer `max` keeps the one property worth keeping — a
-forecast may never show less income than the user has already been paid.
+`services/expected.js`. A payer that pays about once a cycle is followed on its own: once its
+payment is in, nothing more is expected from it; until then the whole amount is, up to 10 days
+past its usual day. Only what does not repeat is treated as a flow, for the share of the cycle
+still ahead, and never past a usual cycle's total.
 
-`income.month` is a `YYYY-MM` column with no day granularity, so `d` is today's date rather than
-the day the money landed. Which income row belongs to this cycle is decided by `salary_day`
-(§0), not read off the row. Income also stays on plain calendar days rather than `dow_weights` —
-a salary is not likelier on a Friday.
+This replaced `received + μ_income × (D − d)/D`, which spread a salary evenly over the days: on
+day 6 of a month whose ₪15,000 salary had already arrived it expected another ₪12,000.
+
+`fixed_ahead` applies the same function to fixed-category bills (rent not paid yet) that no
+subscription, loan or installment already accounts for.
 
 ### Expense projection (credibility weighting)
 
@@ -146,8 +154,9 @@ projected_variable   = S_d + w × run_rate_remaining + (1 − w) × hist_remaini
 share `1 − ρ`: a calendar-day weight left a quiet first day with a large multiplier and only one
 day's damping.
 
-Fixed categories (`categories.is_fixed` — Housing, Utilities, Savings) are flat monthly costs,
-already paid, so they are **not** run-rated.
+Fixed categories (`categories.is_fixed`) are not run-rated; what is still to be paid of them is
+`fixed_ahead`. Rows that paid a subscription, a loan or an installment are left out of `S_d` and
+of `μ_var` too, wherever they are filed: they are counted as commitments.
 
 Two estimators were rejected, in opposite directions:
 
@@ -177,10 +186,13 @@ Properties, each pinned by a test in `tests/math/pnl_math.test.js`:
 `subscription_total` counts only subscriptions whose charge is **still ahead**:
 
 - future month → all of them
-- current cycle → only those whose `chargeDateInCycle()` date is after today
+- current cycle → those with no matching bank row yet (`services/committed.js`): due later, or due
+  up to 7 days ago when earlier charges show it is one the books do receive. A charge that posts
+  a few days early is not counted again, and one that posts late does not disappear meanwhile
 - past month → **0**
 
-Rationale: once the billing day passes, bank/card sync has already imported the real charge into `expenses`, and that charge is inside `projected_expenses`. Counting the subscription too subtracted the same money twice. Because it is forward-looking, it is **never pro-rated** by the MTD clamp, and it belongs only to `forecasted_net_pnl`.
+A subscription more than 7 days past its day with no row is reported in `missing_charges`, and the
+dashboard asks about it. Because it is forward-looking, it is **never pro-rated** by the MTD clamp, and it belongs only to `forecasted_net_pnl`.
 
 The same rule drives the bot: the daily subscription job writes no generated `[Subscription]` expense row for users with an active bank connection (`has_active_bank_sync`); users without sync still get the generated row.
 
@@ -191,9 +203,10 @@ Used for fair cycle-vs-cycle comparison — days 1–8 of this cycle against day
 Two clamping mechanisms, because the tables differ:
 
 - **Expenses & savings transfers** have a real `created_at`, so they are clamped in SQL (`created_at < cycle.start + N DAY`). The clamp is a shorter window, not a different query — which is what collapsed the old MTD/full SQL pairs into one each.
-- **Income** lives in a per-month table with no day granularity, so it is **pro-rated** by `N / D`.
+- **Income** counts when it arrived by day `N` (`counted_on`, or the salary day for a month-tagged
+  row). It used to be pro-rated by `N / D`, which compared a whole salary with a fifth of one.
 
-Under MTD, `projected_expenses = total_expenses` (no run-rate) and `forecasted_net_pnl = current_net_pnl − subscription_total`.
+Under MTD, `projected_expenses = total_expenses` (no run-rate) and `forecasted_net_pnl = current_net_pnl − commitments_ahead`.
 
 ### The actuals window stops at today
 
@@ -495,8 +508,7 @@ about two, and missed three real bugs.
   phrasing rather than the code. The estimator was still worth replacing, for the reason above.
 - **The weekend div-by-zero did not crash.** `Insights.jsx` already guarded it. The metric was
   fragile rather than broken, and is now gated on elapsed-day counts instead.
-- **MTD pro-rating stays accrual.** See §1; a cash view would make the month-vs-month comparison
-  meaningless.
+- **MTD pro-rating stayed accrual**, until the comparison itself turned out to be the problem: see §1.
 - **Per-day-of-month seasonality weights** were replaced with per-day-of-week. 31 parameters
   from a 3-month history is noise.
 
@@ -509,3 +521,20 @@ about two, and missed three real bugs.
   from the app — the JS copy subtracted subscriptions from `current_net_pnl`, which the
   controller deliberately does not. They tested rejected behaviour and passed the whole time.
   This is why the math now lives in one pure module that the tests import.
+
+## What the totals leave out, and how the app says so
+
+`GET /api/data-health`, shown at the top of the dashboard and in Settings:
+
+| | |
+|---|---|
+| `unconverted` | foreign amounts with no published rate. They count as 0 (`original_amount` keeps the sum), never as shekels |
+| `failed_imports` | bank rows that could not be imported |
+| `stale_connections` | nothing received for 48 hours |
+| `left_out` | bank rows kept out on purpose: card settlements whose purchases are listed, and moves between own accounts |
+
+## Checking all of this end to end
+
+`tests/simulation` invents accounts whose true totals are known, puts them through the real
+sync, controllers and bot against a throwaway MySQL, and compares every total with the facts.
+Run it after touching anything in this document. See the top of `tests/simulation/run.js`.

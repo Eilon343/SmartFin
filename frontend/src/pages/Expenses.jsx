@@ -206,7 +206,8 @@ export default function Expenses() {
   async function handleSave(e) {
     e.preventDefault();
     const amount = parseFloat(String(form.amount).replace(',', '.'));
-    if (isNaN(amount) || amount <= 0) { setFormError(t('exp_err_req')); return; }
+    // A refund is a negative amount, and stays editable.
+    if (isNaN(amount) || amount === 0) { setFormError(t('exp_err_req')); return; }
     const payload = {
       amount,
       currency: form.currency,
@@ -261,13 +262,18 @@ export default function Expenses() {
   }, [visible, sortBy]);
 
   // Spending excludes transfers into savings goals (is_virtual): they are money kept, not spent.
-  const spent = kept.filter(e => !e.is_virtual).reduce((s, e) => s + Number(e.amount), 0);
+  // A row dated ahead (an installment the card already lists) has not been spent yet: it is
+  // reported beside the total, never in it, so this figure is the dashboard's.
+  const todayKey = localDay(new Date());
+  const isAhead = e => localDay(e.created_at) > todayKey;
+  const total = rows => rows.filter(e => !e.is_virtual).reduce((s, e) => s + Number(e.amount), 0);
+  const spent = total(kept.filter(e => !isAhead(e)));
+  const ahead = total(kept.filter(isAhead));
   const count = kept.length;
   const bankCount = kept.filter(e => e.source === 'bank_sync').length;
   const filtered = query || catFilter || srcFilter;
-  const filteredSpent = visible.filter(e => !e.is_virtual).reduce((s, e) => s + Number(e.amount), 0);
+  const filteredSpent = total(visible);
 
-  const todayKey = localDay(new Date());
   const yesterdayKey = (() => { const d = new Date(); d.setDate(d.getDate() - 1); return localDay(d); })();
   function dayLabel(key) {
     if (key === todayKey) return t('log_today');
@@ -310,6 +316,7 @@ export default function Expenses() {
             <strong className="mono tnum">{money(spent, 2)}</strong> {t('exp_summary_spent')}
             {' · '}{t('exp_summary_count').replace('{n}', count)}
             {bankCount > 0 && <>{' · '}{t('exp_summary_bank').replace('{n}', bankCount)}</>}
+            {ahead !== 0 && <>{' · '}{t('exp_summary_ahead').replace('{amount}', () => money(ahead, 2))}</>}
           </p>
         )}
       </div>

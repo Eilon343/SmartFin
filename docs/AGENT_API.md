@@ -71,6 +71,7 @@ The current cycle (from the user's cycle anchor day, not the calendar month).
 | `budget_total`, `budget_spent`, `budget_remaining` | Totals over categories that have a budget |
 | `categories[]` | `category, is_fixed, spent, budget, remaining, pct_used, typical_cycle, daily_allowance` (budget fields null when no budget is set) |
 | `upcoming_subscriptions[]` | `name, amount, category, date` — still to be charged this cycle |
+| `fixed_ahead` | Usual fixed bills (rent, for example) not paid yet this cycle (already inside `net_forecast`) |
 | `installments_ahead`, `loan_payments_ahead` | Card installment payments / loan repayments still to leave this cycle (already inside `net_forecast`) |
 | `scheduled_ahead` | Charges already on record but dated later this cycle — mostly installment payments the card reported early. Inside `net_forecast`, not inside `spent` until their date |
 | `recurring_monthly_total` | Committed monthly outflow (UI: הוצאות שוטפות) = subscriptions + active installments + loan repayments |

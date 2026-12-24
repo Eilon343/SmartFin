@@ -79,9 +79,7 @@ class TestChargeDueSubscriptions:
         db.has_active_bank_sync = AsyncMock(return_value=False)
 
         today = date(2026, 4, 15)
-        with patch("app.scheduler.date") as mock_date:
-            mock_date.today.return_value = today
-            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        with patch("app.scheduler.cycle_svc.today_local", return_value=today):
             await _charge_due_subscriptions(bot, db)
 
         db.add_expense.assert_called_once()
@@ -119,9 +117,7 @@ class TestChargeDueSubscriptions:
         db.mark_subscription_charged = AsyncMock()
         db.has_active_bank_sync = AsyncMock(return_value=False)
 
-        with patch("app.scheduler.date") as mock_date:
-            mock_date.today.return_value = date(2026, 4, 15)
-            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        with patch("app.scheduler.cycle_svc.today_local", return_value=date(2026, 4, 15)):
             await _charge_due_subscriptions(bot, db)
 
         # Billed as normal — the account simply gets no notification.
@@ -153,9 +149,7 @@ class TestChargeDueSubscriptions:
         db.has_active_bank_sync = AsyncMock(return_value=True)
 
         today = date(2026, 4, 15)
-        with patch("app.scheduler.date") as mock_date:
-            mock_date.today.return_value = today
-            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        with patch("app.scheduler.cycle_svc.today_local", return_value=today):
             await _charge_due_subscriptions(bot, db)
 
         db.add_expense.assert_not_called()
@@ -180,9 +174,7 @@ class TestChargeDueSubscriptions:
         db.has_active_bank_sync = AsyncMock(return_value=False)
 
         today = date(2026, 4, 15)
-        with patch("app.scheduler.date") as mock_date:
-            mock_date.today.return_value = today
-            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        with patch("app.scheduler.cycle_svc.today_local", return_value=today):
             await _charge_due_subscriptions(bot, db)
 
         db.has_active_bank_sync.assert_called_once_with(12345)
@@ -197,9 +189,7 @@ class TestChargeDueSubscriptions:
         db.get_due_subscriptions = AsyncMock(return_value=[])
 
         today = date(2026, 4, 15)
-        with patch("app.scheduler.date") as mock_date:
-            mock_date.today.return_value = today
-            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        with patch("app.scheduler.cycle_svc.today_local", return_value=today):
             await _charge_due_subscriptions(bot, db)
 
         db.add_expense.assert_not_called()
@@ -221,9 +211,7 @@ class TestChargeDueSubscriptions:
         db.has_active_bank_sync = AsyncMock(return_value=False)
 
         today = date(2026, 4, 1)
-        with patch("app.scheduler.date") as mock_date:
-            mock_date.today.return_value = today
-            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+        with patch("app.scheduler.cycle_svc.today_local", return_value=today):
             try:
                 await _charge_due_subscriptions(bot, db)
             except Exception:

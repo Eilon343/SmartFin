@@ -1,8 +1,9 @@
 import logging
-from datetime import date
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from aiogram import Bot
+
+from app.services import cycle as cycle_svc
 
 
 async def _charge_due_subscriptions(bot: Bot, db_manager):
@@ -16,7 +17,7 @@ async def _charge_due_subscriptions(bot: Bot, db_manager):
     The subscription is still marked charged, so the job stays idempotent for the month
     and P&L stops forecasting a charge that has already happened.
     """
-    today = date.today()
+    today = cycle_svc.today_local()
     today_day = today.day
     # Deliberately a CALENDAR month, not a cycle key. `last_charged_month` exists to keep
     # this job idempotent — a subscription billed on the 12th charges once per calendar

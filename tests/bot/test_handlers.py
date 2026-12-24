@@ -86,6 +86,8 @@ def _make_db(categories=None, budget=None, spending=0.0, linked=True) -> MagicMo
     db.get_user_categories = AsyncMock(return_value=categories or ["Food", "Transport", "Other"])
     db.get_category_budget = AsyncMock(return_value=budget)
     db.get_category_spending = AsyncMock(return_value=spending)
+    db.get_budget_carry = AsyncMock(return_value=0.0)
+    db.get_cycle_settings = AsyncMock(return_value={"cycle_anchor_day": 1, "salary_day": 1})
     db.add_expense = AsyncMock(return_value=True)
     db.add_income = AsyncMock(return_value=True)
     db.add_subscription = AsyncMock(return_value=99)
@@ -393,6 +395,21 @@ class TestBudgetWarnings:
         # 990 + 50 = 1040 = 104% → over budget
         result = await _check_budget_warning(db, 1, "Food", 50.0)
         assert "🚨" in result or "Over budget" in result or "100" in result
+
+    @pytest.mark.asyncio
+    async def test_measures_against_the_limit_plus_what_was_carried_over(self):
+        from app.bot.handlers import _check_budget_warning
+
+        db = _make_db(budget={"monthly_limit": 1000}, spending=990.0)
+        db.get_budget_carry = AsyncMock(return_value=500.0)
+        assert await _check_budget_warning(db, 1, "Food", 50.0) == ""  # 1040 of 1500
+
+    @pytest.mark.asyncio
+    async def test_a_foreign_amount_is_not_weighed_as_shekels(self):
+        from app.bot.handlers import _check_budget_warning
+
+        db = _make_db(budget={"monthly_limit": 1000}, spending=0.0)
+        assert await _check_budget_warning(db, 1, "Food", 5000.0, "JPY") == ""
 
     @pytest.mark.asyncio
     async def test_no_warning_when_no_budget_set(self):

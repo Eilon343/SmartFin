@@ -6,7 +6,8 @@ All tests live here — completely separate from source files.
 tests/
 ├── backend/      Jest + Supertest (Node.js API tests)
 ├── bot/          pytest (Python bot tests)
-└── math/         Pure math — both Jest and pytest
+├── math/         Pure math — both Jest and pytest
+└── simulation/   Invented accounts with known answers, against a real (throwaway) MySQL
 ```
 
 ---
@@ -27,6 +28,17 @@ npm run test:backend     # API tests only
 npm run test:math        # Math formula tests only
 npm run test:coverage    # With coverage report
 ```
+
+### Simulation (after any change to a calculation or to bank sync)
+
+```bash
+docker run -d --rm --name smartfin_sim -e MYSQL_ROOT_PASSWORD=sim -p 127.0.0.1:3398:3306 mysql:8
+node tests/simulation/run.js
+docker stop smartfin_sim
+```
+
+It lives through eight months per account with the real sync and controllers, and prints every
+figure that does not match the facts. Expected: `0 wrong`. Never point it at the real database.
 
 ### Bot tests (pytest)
 

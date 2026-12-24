@@ -143,7 +143,10 @@ describe('POST /api/expenses', () => {
 
         expect(res.status).toBe(200);
         const insert = db.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO expenses'));
-        expect(insert[0]).not.toMatch(/created_at/);
+        expect(insert[0]).toMatch(/created_at/);
+        // The time it was logged, not midnight, on the Israeli day.
+        const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+        expect(insert[1].some((v) => String(v).startsWith(`${today} `))).toBe(true);
     });
 
     it.each([
@@ -164,10 +167,16 @@ describe('POST /api/expenses', () => {
 
 // ── PUT /expenses/:id ─────────────────────────────────────────────────────────
 
+/** The row the update/delete transaction finds; null is one that is not the user's. */
+function storedRow(row) {
+    db.getConnection.mockResolvedValue(db._conn);
+    db._conn.query.mockImplementation(async (sql) => (/^\s*SELECT/.test(sql) ? [row ? [row] : []] : [{ affectedRows: row ? 1 : 0 }]));
+}
+
 describe('PUT /api/expenses/:id', () => {
     it('updates and returns 200', async () => {
         authOk();
-        db.query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+        storedRow({ amount: 50 });
 
         const res = await request(app)
             .put('/api/expenses/1')
@@ -180,17 +189,17 @@ describe('PUT /api/expenses/:id', () => {
 
     it('leaves the day alone when no date is sent', async () => {
         authOk();
-        db.query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+        storedRow({ amount: 50 });
 
         await request(app).put('/api/expenses/1').set(authHeader()).send({ amount: 60 });
 
-        const update = db.query.mock.calls.find(([sql]) => sql.includes('UPDATE expenses'));
+        const update = db._conn.query.mock.calls.find(([sql]) => sql.includes('UPDATE expenses'));
         expect(update[0]).not.toMatch(/created_at/);
     });
 
     it('moves an expense to a past day', async () => {
         authOk();
-        db.query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+        storedRow({ amount: 50 });
         const day = new Date(`${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' })}T00:00:00Z`);
         day.setUTCDate(day.getUTCDate() - 2);
         const iso = day.toISOString().slice(0, 10);
@@ -198,7 +207,7 @@ describe('PUT /api/expenses/:id', () => {
         const res = await request(app).put('/api/expenses/1').set(authHeader()).send({ amount: 60, date: iso });
 
         expect(res.status).toBe(200);
-        const update = db.query.mock.calls.find(([sql]) => sql.includes('UPDATE expenses'));
+        const update = db._conn.query.mock.calls.find(([sql]) => sql.includes('UPDATE expenses'));
         expect(update[0]).toMatch(/created_at = \?/);
         expect(update[1]).toEqual([60, 'ILS', null, null, 'web', iso, '1', expect.anything()]);
     });
@@ -209,12 +218,12 @@ describe('PUT /api/expenses/:id', () => {
             .send({ amount: 60, date: '2999-01-01' });
 
         expect(res.status).toBe(400);
-        expect(db.query.mock.calls.some(([sql]) => sql.includes('UPDATE expenses'))).toBe(false);
+        expect(db._conn.query.mock.calls.some(([sql]) => sql.includes('UPDATE expenses'))).toBe(false);
     });
 
     it('returns 404 for expense not owned by user', async () => {
         authOk();
-        db.query.mockResolvedValueOnce([{ affectedRows: 0 }]);
+        storedRow(null);
 
         const res = await request(app)
             .put('/api/expenses/999')
@@ -222,6 +231,22 @@ describe('PUT /api/expenses/:id', () => {
             .send({ amount: 60 });
 
         expect(res.status).toBe(404);
+    });
+
+    it('lets a refund be edited', async () => {
+        authOk();
+        storedRow({ amount: -50 });
+        const res = await request(app).put('/api/expenses/1').set(authHeader()).send({ amount: -50, category_id: null });
+        expect(res.status).toBe(200);
+    });
+
+    it('moves the savings goal by the difference when a deposit is edited', async () => {
+        authOk();
+        storedRow({ amount: 200, goal_id: 7, is_virtual: 1 });
+        await request(app).put('/api/expenses/1').set(authHeader()).send({ amount: 150 });
+        const goal = db._conn.query.mock.calls.find(([sql]) => sql.includes('UPDATE savings_goals'));
+        expect(goal[1].slice(0, 2)).toEqual([-50, 7]);
+        expect(db._conn.commit).toHaveBeenCalled();
     });
 
     it('returns 400 for invalid amount', async () => {
@@ -241,7 +266,7 @@ describe('PUT /api/expenses/:id', () => {
 describe('DELETE /api/expenses/:id', () => {
     it('deletes and returns 200', async () => {
         authOk();
-        db.query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+        storedRow({ amount: 50 });
 
         const res = await request(app)
             .delete('/api/expenses/1')
@@ -251,9 +276,17 @@ describe('DELETE /api/expenses/:id', () => {
         expect(res.body.success).toBe(true);
     });
 
+    it('takes a deleted deposit back out of its goal', async () => {
+        authOk();
+        storedRow({ amount: 200, goal_id: 7, is_virtual: 1 });
+        await request(app).delete('/api/expenses/1').set(authHeader());
+        const goal = db._conn.query.mock.calls.find(([sql]) => sql.includes('UPDATE savings_goals'));
+        expect(goal[1].slice(0, 2)).toEqual([-200, 7]);
+    });
+
     it('returns 404 when expense not found', async () => {
         authOk();
-        db.query.mockResolvedValueOnce([{ affectedRows: 0 }]);
+        storedRow(null);
 
         const res = await request(app)
             .delete('/api/expenses/999')

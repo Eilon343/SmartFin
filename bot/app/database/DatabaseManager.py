@@ -1,7 +1,7 @@
 import aiomysql
 import hashlib
 import logging
-from datetime import date
+from datetime import date, timedelta
 from dotenv import load_dotenv
 
 from app.services import cycle as cycle_svc
@@ -333,9 +333,11 @@ class DatabaseManager:
             async with pool.acquire() as conn:
                 async with conn.cursor() as cur:
                     await cur.execute(
-                        "INSERT INTO income (user_id, source, amount, currency, type, month, description) "
-                        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                        (user_id, source, amount, currency, income_type, month, description),
+                        # counted_on: the day it arrived, which is what the backend files it by.
+                        "INSERT INTO income (user_id, source, amount, currency, type, month, description, "
+                        "created_at, counted_on) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                        (user_id, source, amount, currency, income_type, month, description,
+                         cycle_svc.now_for_sql(), cycle_svc.today_local()),
                     )
             return True
         except Exception as e:
@@ -361,21 +363,23 @@ class DatabaseManager:
         return {"cycle_anchor_day": row[0], "salary_day": row[1]}
 
     async def get_category_spending(self, user_id: int, category_name: str, cycle) -> float:
-        """Total spent in a category over one financial cycle.
+        """Total spent in a category over one financial cycle, up to today.
 
         Takes a resolved Cycle rather than a 'YYYY-MM' string: the bot's budget warnings
         have to measure the same window the dashboard's budget bars do, and that window
-        starts on the user's anchor day, not the 1st.
+        starts on the user's anchor day, not the 1st. Like there, a transfer into a savings goal
+        is not spending, and a row dated ahead has not been spent yet.
         """
+        end = min(cycle.end, cycle_svc.today_local() + timedelta(days=1))
         pool = await self.get_pool()
         async with pool.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
                     "SELECT COALESCE(SUM(e.amount), 0) FROM expenses e "
                     "JOIN categories c ON e.category_id = c.category_id "
-                    "WHERE e.user_id = %s AND c.name = %s "
+                    "WHERE e.user_id = %s AND c.name = %s AND e.is_virtual = FALSE "
                     "  AND e.created_at >= %s AND e.created_at < %s",
-                    (user_id, category_name, cycle.start, cycle.end),
+                    (user_id, category_name, cycle.start, end),
                 )
                 (total,) = await cur.fetchone()
         return float(total)
@@ -393,6 +397,37 @@ class DatabaseManager:
                 )
                 row = await cur.fetchone()
         return {"monthly_limit": float(row[0])} if row else None
+
+    async def get_budget_carry(self, user_id: int, category_name: str, cycle) -> float:
+        """What earlier cycles left over in this budget. Mirrors carryForward in forecastMath.js."""
+        settings = {"cycle_anchor_day": cycle.anchor, "salary_day": cycle.salary_day}
+        shift = cycle.anchor - 1
+        pool = await self.get_pool()
+        async with pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT b.monthly_limit, b.carry_over, b.category_id, "
+                    "       DATE_FORMAT(DATE_SUB(b.created_at, INTERVAL %s DAY), '%%Y-%%m') "
+                    "FROM budgets b JOIN categories c ON b.category_id = c.category_id "
+                    "WHERE b.user_id = %s AND c.name = %s",
+                    (shift, user_id, category_name),
+                )
+                row = await cur.fetchone()
+                if not row or not row[1] or row[3] >= cycle.key:
+                    return 0.0
+                limit, first = float(row[0]), row[3]
+                await cur.execute(
+                    "SELECT DATE_FORMAT(DATE_SUB(created_at, INTERVAL %s DAY), '%%Y-%%m') AS mo, SUM(amount) "
+                    "FROM expenses WHERE user_id = %s AND category_id = %s AND is_virtual = FALSE "
+                    "  AND created_at >= %s AND created_at < %s GROUP BY mo",
+                    (shift, user_id, row[2], cycle_svc.resolve_cycle(first, settings).start, cycle.start),
+                )
+                spent = {mo: float(total) for mo, total in await cur.fetchall()}
+        carry, key = 0.0, first
+        while key < cycle.key:
+            carry = max(0.0, min(limit + carry - spent.get(key, 0.0), limit))
+            key = cycle_svc.add_months(key, 1)
+        return carry
 
     # --- Savings Goals ---
 
@@ -432,16 +467,40 @@ class DatabaseManager:
         return [dict(zip(keys, r)) for r in rows]
 
     async def deposit_to_savings_goal(self, user_id: int, goal_id: int, amount: float) -> bool:
+        """Adds to a goal and records the transfer, exactly as the app does.
+
+        Without the transfer row the goal grew while the money still counted as free to spend,
+        and the deposit was missing from the goal's history.
+        """
+        if not amount > 0:
+            return False
         try:
             pool = await self.get_pool()
             async with pool.acquire() as conn:
-                async with conn.cursor() as cur:
-                    await cur.execute(
-                        "UPDATE savings_goals SET saved_amount = saved_amount + %s "
-                        "WHERE goal_id = %s AND user_id = %s",
-                        (amount, goal_id, user_id),
-                    )
-                    return cur.rowcount > 0
+                await conn.begin()
+                try:
+                    async with conn.cursor() as cur:
+                        await cur.execute(
+                            "UPDATE savings_goals SET saved_amount = saved_amount + %s "
+                            "WHERE goal_id = %s AND user_id = %s",
+                            (amount, goal_id, user_id),
+                        )
+                        if cur.rowcount == 0:
+                            await conn.rollback()
+                            return False
+                        await cur.execute(
+                            "INSERT INTO expenses (user_id, amount, currency, description, category_id, "
+                            "source, is_virtual, goal_id, created_at) "
+                            "SELECT g.user_id, %s, COALESCE(g.currency, 'ILS'), CONCAT('Transfer → ', g.name), "
+                            "(SELECT category_id FROM categories WHERE name = 'Savings' AND user_id IS NULL LIMIT 1), "
+                            "'bot', TRUE, g.goal_id, %s FROM savings_goals g WHERE g.goal_id = %s",
+                            (amount, cycle_svc.now_for_sql(), goal_id),
+                        )
+                    await conn.commit()
+                    return True
+                except Exception:
+                    await conn.rollback()
+                    raise
         except Exception as e:
             logging.error(f"deposit_to_savings_goal error: {e}")
             return False
@@ -452,7 +511,7 @@ class DatabaseManager:
         timeframe: str,
         specific_category: str | None = None,
     ) -> dict:
-        today = date.today()
+        today = cycle_svc.today_local()
         # "Month" here means the user's financial CYCLE — their card-settlement day to the
         # day before the next one. The AI answers questions like "how much did I spend this
         # month" and must not contradict the dashboard by measuring a calendar month.
@@ -476,18 +535,20 @@ class DatabaseManager:
             end_date = today
         else:  # all_time
             start_date = None
-            end_date = None
+            end_date = today
 
         base_where = "e.user_id = %s AND e.is_virtual = FALSE"
         base_params: list = [user_id]
         date_clause = ""
         date_params: list = []
         if start_date and end_date:
-            date_clause = " AND e.created_at BETWEEN %s AND %s"
-            date_params = [start_date, end_date]
-        elif start_date:
-            date_clause = " AND e.created_at >= %s"
-            date_params = [start_date]
+            # The end is the day AFTER the last one. BETWEEN two dates stops at midnight, so it
+            # dropped everything logged with a time on the last day, today included.
+            date_clause = " AND e.created_at >= %s AND e.created_at < %s"
+            date_params = [start_date, end_date + timedelta(days=1)]
+        else:
+            date_clause = " AND e.created_at < %s"
+            date_params = [end_date + timedelta(days=1)]
 
         # Query 1: category breakdown (optionally filtered to one category)
         cat_query = (
@@ -525,13 +586,13 @@ class DatabaseManager:
         need_trend = timeframe not in ("current_month", "last_month")
         if need_trend:
             trend_query = (
-                "SELECT DATE_FORMAT(e.created_at, '%%Y-%%m') AS month_period, "
+                "SELECT DATE_FORMAT(DATE_SUB(e.created_at, INTERVAL %s DAY), '%%Y-%%m') AS month_period, "
                 "COALESCE(SUM(e.amount), 0) "
                 "FROM expenses e "
                 f"WHERE {base_where}{date_clause} "
                 "GROUP BY month_period ORDER BY month_period ASC"
             )
-            trend_params = base_params + date_params
+            trend_params = [cycle_svc.anchor_shift_days(settings)] + base_params + date_params
 
         pool = await self.get_pool()
         async with pool.acquire() as conn:
@@ -563,7 +624,7 @@ class DatabaseManager:
         spending_pairs = [
             (row[0] or "Uncategorized", round(float(row[1]), 2))
             for row in cat_rows
-            if float(row[1]) > 0
+            if round(float(row[1]), 2) != 0
         ]
         spending_pairs.sort(key=lambda kv: kv[1], reverse=True)
         spending_by_category = dict(spending_pairs)
@@ -619,9 +680,9 @@ class DatabaseManager:
             async with pool.acquire() as conn:
                 async with conn.cursor() as cur:
                     await cur.execute(
-                        "INSERT INTO expenses (user_id, amount, currency, description, category_id, source) "
-                        "VALUES (%s, %s, %s, %s, %s, %s)",
-                        (user_id, amount, currency, description, category_id, source),
+                        "INSERT INTO expenses (user_id, amount, currency, description, category_id, source, created_at) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                        (user_id, amount, currency, description, category_id, source, cycle_svc.now_for_sql()),
                     )
             return True
         except Exception as e:

@@ -29,7 +29,7 @@ beforeEach(() => {
         if (/INSERT INTO fx_rates/.test(sql)) { args[0].forEach(([c, d, r]) => rates.set(`${c}|${d}`, r)); return [{}]; }
         const table = /(?:FROM|UPDATE) (\w+)/.exec(sql)[1];
         if (/original_currency IS NOT NULL/.test(sql)) return [tables[table].filter((r) => r.original_currency)];
-        if (/^SELECT/.test(sql)) return [tables[table].filter((r) => r.currency !== 'ILS' && args[0].includes(r.currency)).map((r) => ({ ...r }))];
+        if (/^SELECT/.test(sql)) return [tables[table].filter((r) => r.currency !== 'ILS' || (Number(r.amount) === 0 && Number(r.original_amount) && args[0].includes(r.original_currency))).map((r) => ({ ...r }))];
         if (/SET original_amount/.test(sql)) {
             const [original_amount, original_currency, amount, id, currency, was] = args;
             const row = tables[table].find((r) => r.id === id && r.currency === currency && r.amount === was);
@@ -107,11 +107,22 @@ describe('convertPending', () => {
         expect(tables.expenses[0].original_currency).toBeUndefined();
         expect(fetch).not.toHaveBeenCalled();
     });
-    it('leaves a row as it was when there is no rate', async () => {
+    it('never counts an unconverted amount as shekels, and converts it once there is a rate', async () => {
         fetch.mockRejectedValue(new Error('down'));
         tables.expenses = [{ id: 1, amount: '100.00', currency: 'USD', day: '2026-12-17' }];
+        expect(await exchange.convertPending(null, NOW)).toBe(0);
+        expect(tables.expenses[0]).toMatchObject({ amount: 0, currency: 'ILS', original_amount: '100.00', original_currency: 'USD' });
+
+        exchange._reset();
+        fetch.mockResolvedValue({ ok: true, text: async () => USD });
+        expect(await exchange.convertPending(null, NOW)).toBe(1);
+        expect(tables.expenses[0]).toMatchObject({ amount: 336.3, currency: 'ILS', original_amount: '100.00' });
+        expect(await exchange.convertPending(null, NOW)).toBe(0);
+    });
+    it('parks a currency the bank does not publish', async () => {
+        tables.expenses = [{ id: 1, amount: '10000.00', currency: 'THB', day: '2026-12-17' }];
         await exchange.convertPending(null, NOW);
-        expect(tables.expenses[0]).toMatchObject({ amount: '100.00', currency: 'USD' });
+        expect(tables.expenses[0]).toMatchObject({ amount: 0, original_amount: '10000.00', original_currency: 'THB' });
     });
 });
 

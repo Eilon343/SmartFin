@@ -150,6 +150,8 @@ CREATE TABLE IF NOT EXISTS income (
     month       VARCHAR(7) NOT NULL,
     description VARCHAR(255),
     created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    -- The date it counts by; `month` follows from it. NULL = the month was chosen by hand.
+    counted_on  DATE NULL,
     FOREIGN KEY (user_id) REFERENCES users(user_id)
 );
 
@@ -241,6 +243,8 @@ CREATE TABLE IF NOT EXISTS bank_transactions_raw (
     import_attempts     INT NOT NULL DEFAULT 0,
     expense_id          INT NULL,
     income_id           INT NULL,
+    -- Why a 'skipped' row is not in the books: 'card_settlement' or 'own_transfer'.
+    skip_reason         VARCHAR(40) NULL,
     created_at          TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uq_bank_txn (bank_connection_id, external_hash),
     FOREIGN KEY (bank_connection_id) REFERENCES bank_connections(id) ON DELETE CASCADE,
@@ -249,6 +253,40 @@ CREATE TABLE IF NOT EXISTS bank_transactions_raw (
     -- UI must succeed. The staged row survives, unlinked, so it is never re-imported.
     CONSTRAINT fk_btr_expense FOREIGN KEY (expense_id) REFERENCES expenses(expense_id) ON DELETE SET NULL,
     CONSTRAINT fk_btr_income  FOREIGN KEY (income_id)  REFERENCES income(income_id)   ON DELETE SET NULL
+);
+
+-- What a disconnected account had already imported, so connecting it again does not import it
+-- twice (migration 021). See services/importLedger.js.
+CREATE TABLE IF NOT EXISTS bank_import_history (
+    id            INT PRIMARY KEY AUTO_INCREMENT,
+    user_id       BIGINT NOT NULL,
+    company_id    VARCHAR(50) NOT NULL,
+    external_hash CHAR(64) NOT NULL,
+    txn_date      DATE NOT NULL,
+    billed_on     DATE NULL,
+    amount        DECIMAL(10, 2) NOT NULL,
+    expense_id    INT NULL,
+    income_id     INT NULL,
+    archived_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_import_history (user_id, company_id, external_hash),
+    FOREIGN KEY (user_id) REFERENCES users(user_id),
+    CONSTRAINT fk_bih_expense FOREIGN KEY (expense_id) REFERENCES expenses(expense_id) ON DELETE SET NULL,
+    CONSTRAINT fk_bih_income  FOREIGN KEY (income_id)  REFERENCES income(income_id)   ON DELETE SET NULL
+);
+
+-- Proactive alerts already raised (migration 019).
+CREATE TABLE IF NOT EXISTS alert_log (
+    alert_id   BIGINT       AUTO_INCREMENT PRIMARY KEY,
+    user_id    BIGINT       NOT NULL,
+    rule       VARCHAR(40)  NOT NULL,
+    severity   VARCHAR(10)  NOT NULL,
+    dedupe_key VARCHAR(60)  NOT NULL,
+    cycle_key  CHAR(7)      NOT NULL,
+    payload    JSON         NULL,
+    sent_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_alert_occurrence (user_id, rule, dedupe_key),
+    KEY idx_alert_user_sent (user_id, sent_at),
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
 -- Read-only keys for an external AI agent (/api/agent/*). See migrate_015.

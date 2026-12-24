@@ -352,10 +352,10 @@ describe('syncWindowStart — how far back a scrape reaches', () => {
         expect(Math.round((now - start.getTime()) / DAY)).toBe(90);
     });
 
-    test('a synced connection overlaps three days for late-settling rows', () => {
+    test('a synced connection overlaps a full billing cycle for charges reported late', () => {
         const lastSync = '2026-08-12T03:00:00Z';
         const start = syncWindowStart({ last_sync_at: lastSync }, now);
-        expect(Math.round((Date.parse(lastSync) - start.getTime()) / DAY)).toBe(3);
+        expect(Math.round((Date.parse(lastSync) - start.getTime()) / DAY)).toBe(45);
     });
 
     // A connection whose FIRST sync failed sits in 'error', not 'pending_first_sync'.

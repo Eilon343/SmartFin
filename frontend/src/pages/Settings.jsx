@@ -17,6 +17,7 @@ import TelegramLinkCard from '../components/TelegramLinkCard';
 import PushNotificationsCard from '../components/PushNotificationsCard';
 import PasswordCard from '../components/PasswordCard';
 import api from '../api/client';
+import { moneySigned } from '../lib/money';
 import { useConfirm } from '../context/ConfirmContext';
 
 /**
@@ -396,6 +397,34 @@ function BankSyncCard() {
   );
 }
 
+const LEFT_REASONS = ['card_settlement', 'own_transfer'];
+
+/** Bank rows kept out of the totals, so a wrong guess about one of them can be seen. */
+function LeftOutCard() {
+  const { lang, t } = useI18n();
+  const [rows, setRows] = useState([]);
+  useEffect(() => { api.get('/data-health').then(r => setRows(r.data.left_out || [])).catch(() => {}); }, []);
+  if (rows.length === 0) return null;
+  const day = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-GB', { day: 'numeric', month: 'short' });
+  return (
+    <details className="card card-pad-lg" style={{ marginBottom: 20 }}>
+      <summary style={{ cursor: 'pointer', fontWeight: 500 }}>{t('left_title').replace('{n}', rows.length)}</summary>
+      <p className="muted" style={{ fontSize: 'var(--fs-meta)', margin: '8px 0 4px' }}>{t('left_sub')}</p>
+      {rows.map(r => (
+        <div key={r.id} className="between" style={{ gap: 12, padding: '10px 0', borderTop: '1px solid var(--line)', fontSize: 'var(--fs-meta)' }}>
+          <div className="stack" style={{ minWidth: 0 }}>
+            <span>{r.description}</span>
+            <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>
+              {day(r.date)}{LEFT_REASONS.includes(r.reason) ? ` · ${t(`left_${r.reason}`)}` : ''}
+            </span>
+          </div>
+          <span className="mono tnum" dir="ltr">{moneySigned(r.amount, 2)}</span>
+        </div>
+      ))}
+    </details>
+  );
+}
+
 export default function Settings() {
   const { logout } = useAuth();
   const { theme } = useTheme();
@@ -469,6 +498,7 @@ export default function Settings() {
 
       <h2 className="settings-section">{t('settings_sec_connections')}</h2>
       <BankSyncCard />
+      <LeftOutCard />
 
       <TelegramLinkCard />
 
