@@ -50,7 +50,7 @@ All three write to the **same MySQL DB**, so what you log in Telegram appears in
 
 | Path | What it is |
 |------|-----------|
-| `backend/` | Node 20 + Express 5 REST API. Auth (JWT + Google OAuth), expenses, income, savings, insights, bank/card sync (`src/services/`), webhook queue. Entry: `backend/src/index.js`. |
+| `backend/` | Node 24 + Express 5 REST API. Auth (JWT + Google OAuth), expenses, income, savings, insights, bank/card sync (`src/services/`), webhook queue. Entry: `backend/src/index.js`. |
 | `bot/` | Python 3 + aiogram 3 Telegram bot. Parses NL via Gemini. Entry: `bot/app/main.py`. Handlers in `bot/app/bot/handlers.py`. Scheduler runs monthly subscriptions, budget alerts. |
 | `frontend/` | React 19 + Vite 8 PWA. Pages: Dashboard, Expenses, Income, Savings, Subscriptions, Categories, Insights, Settings, Login. API client in `src/api/client.js`. |
 | `db/` | Schema (`init.sql`) + migrations (`migrate_*.sql`) + `seed_test_data.sql`. |
@@ -85,7 +85,7 @@ You need:
 
 1. **Git** — already have it if you cloned the repo.
 2. **Docker Desktop** — runs MySQL + bot + backend + frontend in containers.
-3. **Node 20+** — only if you want to run backend/frontend *outside* Docker for hot reload (recommended for frontend dev).
+3. **Node 22.22.2+** — only if you want to run backend/frontend *outside* Docker for hot reload (recommended for frontend dev).
 4. **Python 3.11+** — only if running the bot outside Docker.
 5. A code editor (VS Code suggested).
 6. **MySQL GUI client (optional)** — DBeaver, TablePlus, MySQL Workbench, or the VS Code "SQLTools" extension. Not required: every DB task in this guide works with `docker exec` + the `mysql` CLI inside the container. A GUI just makes browsing rows, editing data, and exploring the schema faster. Pick one if you like clicking; skip otherwise.

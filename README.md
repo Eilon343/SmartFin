@@ -9,7 +9,7 @@
 Connect your Israeli bank accounts and credit cards, and SmartFin imports, categorizes and forecasts the rest.
 
 ![React 19](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)
-![Node 20](https://img.shields.io/badge/Node.js-20-5FA04E?logo=nodedotjs&logoColor=white)
+![Node 24](https://img.shields.io/badge/Node.js-24-5FA04E?logo=nodedotjs&logoColor=white)
 ![Express 5](https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white)
 ![MySQL 8](https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white)
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
@@ -159,7 +159,7 @@ flowchart LR
 
 ## Development
 
-Run the database in Docker and the app on your machine with Node 20 or later.
+Run the database in Docker and the app on your machine with Node 22.22.2 or later.
 
 Create `backend/.env`. It overrides the root file:
 
