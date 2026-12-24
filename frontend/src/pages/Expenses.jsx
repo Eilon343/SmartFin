@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, useIsPresent } from 'motion/react';
 import * as m from 'motion/react-m';
+import AmountField, { enteredAmount, OriginalAmount } from '../components/AmountField';
 import { useI18n } from '../context/I18nContext';
 import { useSettings } from '../context/SettingsContext';
 import { currentCycle, getCycleOptions } from '../lib/cycle';
@@ -206,8 +207,7 @@ export default function Expenses() {
     setForm({
       expense_id: tx.expense_id,
       description: tx.description || '',
-      amount: String(tx.amount),
-      currency: tx.currency || 'ILS',
+      ...enteredAmount(tx),
       category_id: tx.category_id || '',
       source: tx.source || 'web',
       day: localDay(tx.created_at),
@@ -403,6 +403,7 @@ export default function Expenses() {
                             <span className="exp-row-meta">
                               {t(e.category_name) || e.category_name || t('exp_uncat')}
                               {sortBy === 'amount' && <> · {new Date(e.created_at).toLocaleDateString(locale, { day: 'numeric', month: 'short' })}</>}
+                              <OriginalAmount row={e} before="· " />
                               <SourceBadge e={e} />
                             </span>
                           </span>
@@ -436,15 +437,9 @@ export default function Expenses() {
             <input id="exp-desc" className="input" placeholder={t('exp_eg_desc')} autoFocus
               value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} />
           </div>
-          {/* No currency picker: nothing converts, so every total would count $100 as ₪100.
-              New expenses are shekels, like the log sheet. An older row in another currency
-              keeps it, and the label says which. */}
-          <div className="field">
-            <label htmlFor="exp-amt">{t('dash_amt')}{form.currency && form.currency !== 'ILS' ? ` (${form.currency})` : ' (₪)'}</label>
-            <input id="exp-amt" className="input mono" type="text" inputMode="decimal" dir="ltr" placeholder="0.00"
-              value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))}
-              aria-invalid={formError === t('exp_err_req') || undefined} />
-          </div>
+          <AmountField id="exp-amt" amount={form.amount} currency={form.currency} invalid={formError === t('exp_err_req')}
+            onAmount={amount => setForm(f => ({ ...f, amount }))}
+            onCurrency={currency => setForm(f => ({ ...f, currency }))} />
           {form._tx && sourceKind(form._tx) === 'manual' && (
             <div className="field">
               <label htmlFor="exp-date">{t('log_date')}</label>

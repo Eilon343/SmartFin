@@ -872,3 +872,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; min-height:
 .tour-dot[aria-current="true"] span { width: 18px; background: var(--text-0); }
 
 a.btn { text-decoration: none; }
+
+/* An amount with its currency (AmountField) */
+.amt-field { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 8px; }
+.amt-field-note { margin: 0; font-size: 13px; }

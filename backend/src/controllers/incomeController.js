@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const cy = require('../services/cycle');
+const exchange = require('../services/exchange');
 
 /**
  * `income.month` is the month a salary is TAGGED with, which is not the same thing as the
@@ -43,6 +44,7 @@ exports.addIncome = async (req, res) => {
             'INSERT INTO income (user_id, source, amount, currency, type, month, description) VALUES (?, ?, ?, ?, ?, ?, ?)',
             [user_id, source, Number(amount), currency || 'ILS', type || 'fixed', month, description || null]
         );
+        await exchange.settle(user_id, currency);
         res.json({ income_id: result.insertId });
     } catch (err) {
         console.error('addIncome error:', err);
@@ -61,10 +63,11 @@ exports.updateIncome = async (req, res) => {
     
     try {
         const [result] = await db.query(
-            'UPDATE income SET source = ?, amount = ?, currency = ?, type = ?, month = ?, description = ? WHERE income_id = ? AND user_id = ?',
+            'UPDATE income SET source = ?, amount = ?, currency = ?, original_amount = NULL, original_currency = NULL, type = ?, month = ?, description = ? WHERE income_id = ? AND user_id = ?',
             [source, Number(amount), currency || 'ILS', type || 'fixed', month, description || null, id, user_id]
         );
         if (result.affectedRows === 0) return res.status(404).json({ error: 'Not found' });
+        await exchange.settle(user_id, currency);
         res.json({ success: true });
     } catch (err) {
         console.error('updateIncome error:', err);

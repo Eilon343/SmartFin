@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import AmountField, { enteredAmount, OriginalAmount } from '../components/AmountField';
 import { useI18n } from '../context/I18nContext';
 import api from '../api/client';
 import Icon from '../components/ui/Icon';
@@ -76,8 +77,7 @@ export default function Subscriptions() {
     setEditing(s);
     setForm({
       name: s.name,
-      amount: String(s.amount),
-      currency: s.currency || 'ILS',
+      ...enteredAmount(s),
       category_id: s.category_id ? String(s.category_id) : '',
       day_of_month: String(s.day_of_month),
     });
@@ -96,7 +96,7 @@ export default function Subscriptions() {
     setError('');
     const payload = {
       name: form.name.trim(),
-      amount: parseFloat(form.amount),
+      amount: parseFloat(String(form.amount).replace(',', '.')),
       currency: form.currency,
       category_id: form.category_id ? parseInt(form.category_id, 10) : null,
       day_of_month: parseInt(form.day_of_month, 10),
@@ -232,6 +232,7 @@ export default function Subscriptions() {
             ? t('sub_paused_meta')
             : t('sub_next_on').replace('{date}', dateLabel(s.next || nextCharge(s.day_of_month)))}
           {s.category ? ` · ${t(s.category) || s.category}` : ''}
+          <OriginalAmount row={s} before=" · " />
         </span>
       </button>
       <span className="mono tnum sub-amt">{amountOf(s.amount)}</span>
@@ -384,20 +385,9 @@ export default function Subscriptions() {
                 autoFocus
               />
             </div>
-            {/* No currency picker: nothing converts, so a USD amount would be added to the
-                totals as shekels. An older entry in another currency keeps it, and the label says so. */}
-            <div className="field">
-              <label htmlFor="sub-amt">{t('dash_amt')}{form.currency && form.currency !== 'ILS' ? ` (${form.currency})` : ' (₪)'}</label>
-              <input
-                id="sub-amt"
-                className="input mono"
-                type="text"
-                inputMode="decimal"
-                placeholder="0.00"
-                value={form.amount}
-                onChange={e => setForm(f => ({ ...f, amount: e.target.value }))}
-              />
-            </div>
+            <AmountField id="sub-amt" amount={form.amount} currency={form.currency}
+              onAmount={amount => setForm(f => ({ ...f, amount }))}
+              onCurrency={currency => setForm(f => ({ ...f, currency }))} />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
               <div className="field">
                 <label htmlFor="sub-sub-billing">{t('sub_billing')}</label>

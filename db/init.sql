@@ -74,11 +74,22 @@ CREATE TABLE IF NOT EXISTS categories (
     UNIQUE(user_id, name)
 );
 
+-- Daily shekel rates (migration 020). `amount` is shekels in every row; a foreign charge keeps
+-- what was really paid in original_amount / original_currency. See services/exchange.js.
+CREATE TABLE IF NOT EXISTS fx_rates (
+    currency  CHAR(3)        NOT NULL,
+    rate_date DATE           NOT NULL,
+    rate      DECIMAL(18, 8) NOT NULL,
+    PRIMARY KEY (currency, rate_date)
+);
+
 CREATE TABLE IF NOT EXISTS expenses (
     expense_id  INT PRIMARY KEY AUTO_INCREMENT,
     user_id     BIGINT NOT NULL,
     amount      DECIMAL(10, 2) NOT NULL,
     currency    VARCHAR(10) DEFAULT 'ILS',
+    original_amount   DECIMAL(10, 2) NULL,
+    original_currency VARCHAR(10) NULL,
     description VARCHAR(255),
     category_id INT,
     source      ENUM('bot', 'apple_pay', 'manual', 'web', 'bank_sync') DEFAULT 'bot',
@@ -96,6 +107,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     name               VARCHAR(100) NOT NULL,
     amount             DECIMAL(10, 2) NOT NULL,
     currency           VARCHAR(10) DEFAULT 'ILS',
+    original_amount    DECIMAL(10, 2) NULL,
+    original_currency  VARCHAR(10) NULL,
     category_id        INT,
     day_of_month       TINYINT NOT NULL,
     last_charged_month VARCHAR(7),
@@ -131,6 +144,8 @@ CREATE TABLE IF NOT EXISTS income (
     source      VARCHAR(100) NOT NULL DEFAULT 'Salary',
     amount      DECIMAL(10, 2) NOT NULL,
     currency    VARCHAR(10) DEFAULT 'ILS',
+    original_amount   DECIMAL(10, 2) NULL,
+    original_currency VARCHAR(10) NULL,
     type        ENUM('fixed', 'variable') DEFAULT 'fixed',
     month       VARCHAR(7) NOT NULL,
     description VARCHAR(255),

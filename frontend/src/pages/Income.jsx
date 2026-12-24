@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import AmountField, { enteredAmount, OriginalAmount } from '../components/AmountField';
 import { useI18n } from '../context/I18nContext';
 import { currentMonth } from '../lib/month';
 import { useSettings } from '../context/SettingsContext';
@@ -113,8 +114,7 @@ export default function Income() {
     setForm({
       income_id: entry.income_id,
       source: entry.source,
-      amount: entry.amount,
-      currency: entry.currency,
+      ...enteredAmount(entry),
       type: entry.type,
       month: entry.month,
       description: entry.description || '',
@@ -133,7 +133,7 @@ export default function Income() {
     setError('');
     const payload = {
       source: form.source.trim(),
-      amount: parseFloat(form.amount),
+      amount: parseFloat(String(form.amount).replace(',', '.')),
       currency: form.currency,
       type: form.type,
       month: form.month,
@@ -237,6 +237,7 @@ export default function Income() {
                   <span className="muted-2 inc-meta">
                     {new Date(`${entry.month}-01T00:00:00`).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'long', year: 'numeric' })}
                     {entry.description ? ` · ${entry.description}` : ''}
+                    <OriginalAmount row={entry} before=" · " />
                   </span>
                 </div>
                 <span className="mono tnum inc-amount" style={{ fontSize: 14 }}>
@@ -325,21 +326,9 @@ export default function Income() {
                 autoFocus
               />
             </div>
-            {/* No currency picker: nothing converts, so a USD amount would be added to the
-                totals as shekels. An older entry in another currency keeps it, and the label says so. */}
-            <div className="field">
-              <label htmlFor="inc-amt">{t('dash_amt')}{form.currency && form.currency !== 'ILS' ? ` (${form.currency})` : ' (₪)'}</label>
-              <input
-                id="inc-amt"
-                className="input mono"
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="0.00"
-                value={form.amount}
-                onChange={e => setForm(f => ({ ...f, amount: e.target.value }))}
-              />
-            </div>
+            <AmountField id="inc-amt" amount={form.amount} currency={form.currency}
+              onAmount={amount => setForm(f => ({ ...f, amount }))}
+              onCurrency={currency => setForm(f => ({ ...f, currency }))} />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
               <div className="field">
                 <label htmlFor="inc-inc-type">{t('inc_type')}</label>

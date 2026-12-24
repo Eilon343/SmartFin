@@ -79,6 +79,12 @@ async function main() {
         if (back !== 1) await call('POST', '/income', { source: 'Freelance', amount: 1200, currency: 'ILS', type: 'variable', month: key(back) });
     }
 
+    // Paid in other currencies: listed in shekels, at that day's rate, with the original beside it.
+    for (const [day, amount, currency, description] of [[2, 100, 'USD', 'Online course'], [8, 40, 'EUR', 'Train tickets']]) {
+        const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + day);
+        if (d <= now) await call('POST', '/expenses', { amount, currency, description, source: 'web', date: iso(d) });
+    }
+
     // One budget with room, one close to its limit, one over it.
     for (const [name, monthly_limit] of [['Food', 900], ['Transport', 700], ['Entertainment', 250], ['Shopping', 600]]) {
         await call('POST', '/budgets', { category_id: cat(name), monthly_limit, carry_over: false });
@@ -88,6 +94,8 @@ async function main() {
         const s = await call('POST', '/subscriptions', { name, amount, currency: 'ILS', day_of_month });
         if (paused) await call('PUT', `/subscriptions/${s.data.subscription_id}/pause`, { paused: true });
     }
+
+    await call('POST', '/subscriptions', { name: 'ChatGPT', amount: 20, currency: 'USD', day_of_month: 5 });
 
     // "Trip to Rome" is 200 short: a deposit of 200 completes it.
     for (const [goal, deposits] of [

@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const { redeemLinkCode } = require('../services/telegramLink');
+const exchange = require('../services/exchange');
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
@@ -140,6 +141,7 @@ async function insertExpense(userId, parsed) {
         'INSERT INTO expenses (user_id, amount, currency, description, category_id, source) VALUES (?, ?, ?, ?, ?, ?)',
         [userId, parsed.amount, parsed.currency || 'ILS', parsed.merchant, categoryId, 'bot']
     );
+    await exchange.settle(userId, parsed.currency);
 }
 
 async function processAndSave(userId, text, chatId) {

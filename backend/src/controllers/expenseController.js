@@ -2,6 +2,7 @@ const db = require('../config/db');
 const fx = require('../services/forecastMath');
 const cy = require('../services/cycle');
 const inst = require('../services/installments');
+const exchange = require('../services/exchange');
 
 /**
  * Every endpoint below scopes its numbers to one financial CYCLE, not one calendar month.
@@ -230,6 +231,7 @@ exports.getSubscriptions = async (req, res) => {
     try {
         const [rows] = await db.query(
             `SELECT s.subscription_id, s.name, s.amount, s.currency,
+                    s.original_amount, s.original_currency,
                     s.day_of_month, s.active, s.paused, s.last_charged_month,
                     s.category_id, c.name AS category,
                     s.auto_detected, s.confirmed_at
@@ -267,6 +269,7 @@ exports.addSubscription = async (req, res) => {
              VALUES (?, ?, ?, ?, ?, ?)`,
             [user_id, name.trim(), Number(amount), currency, category_id || null, day]
         );
+        await exchange.settle(user_id, currency);
         res.json({ subscription_id: result.insertId });
     } catch (err) {
         console.error('addSubscription error:', err);
@@ -286,11 +289,12 @@ exports.updateSubscription = async (req, res) => {
     try {
         if (!await categoryAllowed(category_id, user_id)) return res.status(400).json({ error: 'Invalid category' });
         const [result] = await db.query(
-            `UPDATE subscriptions SET name=?, amount=?, currency=?, category_id=?, day_of_month=?
+            `UPDATE subscriptions SET name=?, amount=?, currency=?, original_amount=NULL, original_currency=NULL, category_id=?, day_of_month=?
              WHERE subscription_id=? AND user_id=?`,
             [name.trim(), Number(amount), currency || 'ILS', category_id || null, day, id, user_id]
         );
         if (result.affectedRows === 0) return res.status(404).json({ error: 'Not found' });
+        await exchange.settle(user_id, currency);
         res.json({ success: true });
     } catch (err) {
         console.error('updateSubscription error:', err);
@@ -774,6 +778,7 @@ exports.addExpense = async (req, res) => {
                 'INSERT INTO expenses (user_id, amount, currency, description, category_id, source) VALUES (?, ?, ?, ?, ?, ?)',
                 [user_id, Number(amount), currency, description?.trim() || null, category_id || null, 'web']
             );
+        await exchange.settle(user_id, currency);
         res.json({ expense_id: result.insertId });
     } catch (err) {
         console.error('addExpense error:', err);
@@ -804,10 +809,11 @@ exports.updateExpense = async (req, res) => {
     try {
         if (!await categoryAllowed(category_id, user_id)) return res.status(400).json({ error: 'Invalid category' });
         const [result] = await db.query(
-            `UPDATE expenses SET amount = ?, currency = ?, description = ?, category_id = ?, source = ?${dateSql} WHERE expense_id = ? AND user_id = ?`,
+            `UPDATE expenses SET amount = ?, currency = ?, original_amount = NULL, original_currency = NULL, description = ?, category_id = ?, source = ?${dateSql} WHERE expense_id = ? AND user_id = ?`,
             [Number(amount), currency, description?.trim() || null, category_id || null, source || 'web', ...dateArgs, id, user_id]
         );
         if (result.affectedRows === 0) return res.status(404).json({ error: 'Not found' });
+        await exchange.settle(user_id, currency);
         res.json({ success: true });
     } catch (err) {
         console.error('updateExpense error:', err);

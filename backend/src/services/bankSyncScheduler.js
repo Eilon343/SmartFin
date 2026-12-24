@@ -7,6 +7,7 @@ const bankCompanies = require('../config/bankCompanies');
 const { scrapeAccount, SCRAPER_ERROR_TYPES } = require('./bankScraperService');
 const { ruleCategoryOf, geminiHintOf } = require('./categoryRules');
 const commitments = require('./commitments');
+const exchange = require('./exchange');
 
 // A current account shows one lump settlement per card per month ("2624 - ישראכרט בע\"מ"),
 // while the card connection shows the individual purchases behind it. Importing both would
@@ -619,7 +620,7 @@ async function importExpense(row, amount, categoryName) {
     const categoryId = categoryName ? await resolveOrCreateCategory(row.user_id, categoryName) : null;
     const [ins] = await db.query(
         'INSERT INTO expenses (user_id, amount, currency, description, category_id, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [row.user_id, amount, row.currency, row.description, categoryId, 'bank_sync', txnDateOf(row)]
+        [row.user_id, amount, exchange.normalizeCurrency(row.currency), row.description, categoryId, 'bank_sync', txnDateOf(row)]
     );
     await db.query(
         "UPDATE bank_transactions_raw SET import_status='imported', expense_id=? WHERE id=?",
@@ -631,7 +632,7 @@ async function importIncome(row, amount) {
     const date = txnDateOf(row);
     const [ins] = await db.query(
         "INSERT INTO income (user_id, source, amount, currency, type, month, description, created_at) VALUES (?, 'Bank Sync', ?, ?, 'variable', ?, ?, ?)",
-        [row.user_id, amount, row.currency, date.slice(0, 7), row.description, date]
+        [row.user_id, amount, exchange.normalizeCurrency(row.currency), date.slice(0, 7), row.description, date]
     );
     await db.query(
         "UPDATE bank_transactions_raw SET import_status='imported', income_id=? WHERE id=?",
@@ -743,6 +744,10 @@ async function runCategorizationDrain() {
                 }
             }
         }
+        // Shekels first: everything below reads the amounts that were just imported.
+        const foreignBy = new Map(liveRows.filter((r) => exchange.normalizeCurrency(r.currency) !== 'ILS').map((r) => [r.user_id, r.currency]));
+        for (const [userId, currency] of foreignBy) await exchange.settle(userId, currency);
+
         // Installment plans and detected subscriptions are derived from what was just
         // imported; refresh them in the same tick so a payment that moved from "projected"
         // to "imported" is never counted as both.

@@ -257,6 +257,7 @@ iOS/macOS chrome — this is a responsive React PWA). Apply these to any new/cha
 
 ## Conventions
 
+- **Foreign currency**: `amount` is always shekels, so every `SUM(amount)` is right. `services/exchange.js` converts any row stored with another `currency` (Bank of Israel rate for its day; subscriptions follow today's rate) and keeps `original_amount` / `original_currency`. Call `exchange.settle()` after a write; the 60-second pass catches rows the bot writes. An UPDATE of `amount` must reset both `original_*` columns. Edit forms use `AmountField`.
 - Currency ILS, glyph `₪`. Codebase is UTF-8 throughout (Hebrew expense descriptions are normal) — don't normalize.
 - **Migrations**: add `db/migrate_NNN_description.sql` (idempotent — `INFORMATION_SCHEMA`-check before altering) AND apply the same change to `init.sql`. Commit both together.
 - Backend tests mock the DB: `tests/package.json` `moduleNameMapper` redirects every `require('../config/db')` to `tests/backend/setup/dbMock.js`. No test hits a real DB or calls real APIs.
