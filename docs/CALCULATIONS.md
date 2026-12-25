@@ -56,6 +56,8 @@ For a payment with a known date the tag is **derived from that date** (`income.c
 `services/incomeCycles.js`): imported rows, rows logged for a day, and rows from the bot. A
 salary that repeats monthly and is paid up to 5 days before the boundary counts in the cycle of
 its payday, so a payday brought forward past a weekend does not put two salaries in one cycle.
+A payment the bank calls a salary (משכורת) needs no history for that: it goes by the payday set
+in Settings.
 `counted_on` is NULL when the user picked the month, and then the tag is left alone.
 
 **Today is the Israeli date** (`cycle.todayISO`, `todayISO`'s twin `today_local` in the bot). The

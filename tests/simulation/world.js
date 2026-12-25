@@ -65,7 +65,11 @@ const categoryOf = (description) => CATEGORY[description.split(' ')[0]] || null;
 function build(seed) {
     const r = rng(seed);
     const anchor = r.pick([1, 1, 10, 10, 15, 20]);
-    const salaryDay = r.pick([1, 9, 10, 10, 28]);
+    // Some banks post the salary a day or two ahead every month, and the first one may be part of a
+    // month. It matters where the cycle opens on payday, so these accounts are set that way.
+    const ahead = seed % 3 === 0 ? 1 + (seed % 2) : 0;
+    const otherDay = r.pick([1, 9, 10, 10, 28]);
+    const salaryDay = ahead ? anchor : otherDay;
     const card = r.pick(['visaCal', 'max', 'isracard']);
     const lump = { visaCal: 'כרטיסי אשראי-י', max: 'מקס איט פיננסים', isracard: 'ישראכרט בע"מ' }[card];
     const connected = r.chance(0.3) ? '2026-06-05' : '2026-04-01'; // the card; the bank is always the latter
@@ -86,7 +90,8 @@ function build(seed) {
         const payday = `${m}-${String(salaryDay).padStart(2, '0')}`;
         let paid = payday;
         while ([5, 6].includes(new Date(paid).getUTCDay())) paid = add(paid, -1);
-        const amount = cents(salary * (1 + (r.next() - 0.5) * 0.06));
+        paid = add(paid, -ahead);
+        const amount = cents(salary * (1 + (r.next() - 0.5) * 0.06) * (ahead && m === MONTHS[0] ? 0.4 : 1));
         facts.push({ day: paid, income: amount, cycleDay: payday, seen: paid });
         feeds.leumi.push(txn(paid, amount, 'משכורת אלפא מערכות'));
 

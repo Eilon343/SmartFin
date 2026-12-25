@@ -111,6 +111,15 @@ describe('which cycle a payment belongs to', () => {
     test('a salary paid before a weekend is still that payday\'s', () => {
         expect(run(['2026-08-10', '2026-09-10', '2026-10-08', '2026-11-10'])).toEqual(['2026-08', '2026-09', '2026-10', '2026-11']);
     });
+    test('one the bank calls a salary goes by the payday the user set, with no history', () => {
+        const pays = [['2026-10-12', 2300], ['2026-11-08', 7200], ['2026-12-09', 7150]];
+        expect(run(pays, { salary: true })).toEqual(['2026-10', '2026-11', '2026-12']);
+        expect(run(['2026-12-04'], { salary: true })).toEqual(['2026-11']); // six days is not early
+        expect(run(['2026-12-09'])).toEqual(['2026-11']); // any other payment goes by its date
+        const at = (set) => assignCycles([{ income_id: 1, date: '2026-12-09', payer: 'x', amount: 1, salary: true }], set).get(1).counted_on;
+        expect(at({ cycle_anchor_day: 10, salary_day: 1 })).toBe('2026-12-09');
+        expect(at({ cycle_anchor_day: 10, salary_day: 12 })).toBe('2026-12-10');
+    });
     test('two payments of one payer that are not alike are not a salary', () => {
         expect(run([['2026-05-16', 2000], ['2026-06-08', 1200]])).toEqual(['2026-05', '2026-05']);
         expect(run([['2026-05-12', 2000], ['2026-06-08', 1200]])).toEqual(['2026-05', '2026-05']);
