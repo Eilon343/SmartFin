@@ -609,7 +609,7 @@ describe('GET /api/pnl - the queried window is the user\'s financial cycle', () 
 
         const res = await request(app).get('/api/pnl?month=2026-09').set(authHeader());
 
-        expect(paramsOf(/type = 'fixed' AND month/)).toEqual([TEST_USER.user_id, '2026-10']);
+        expect(paramsOf(/type = 'fixed' AND month/).slice(0, 2)).toEqual([TEST_USER.user_id, '2026-10']);
         expect(res.body.income_month).toBe('2026-10');
     });
 

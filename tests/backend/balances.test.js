@@ -37,6 +37,15 @@ describe('shapeBalances', () => {
         expect(out.accounts.map(a => a.account)).toEqual(['6453']);
     });
 
+    test('a foreign-currency account is listed but never summed as shekels', () => {
+        const out = shapeBalances([
+            snap('2026-11-07', 14000),
+            snap('2026-11-07', 1000, { account_number: '12-345-67890-USD', currency: 'USD' }),
+        ]);
+        expect(out.current_total).toBe(14000);
+        expect(out.accounts.map(a => a.currency)).toEqual(['ILS', 'USD']);
+    });
+
     test('only card snapshots → null total, so the card stays hidden', () => {
         expect(shapeBalances([snap('2026-11-07', -4378, { company_id: 'max' })]).current_total).toBeNull();
     });

@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { nowForSql } = require('../services/cycle');
 
 exports.getSavingsGoals = async (req, res) => {
     const user_id = req.user.user_id;
@@ -118,8 +119,8 @@ exports.depositToGoal = async (req, res) => {
         }
 
         await conn.query(
-            'INSERT INTO expenses (user_id, amount, currency, description, category_id, source, is_virtual, goal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            [user_id, Number(amount), goal.currency || 'ILS', `Transfer → ${goal.name}`, savingsCat?.category_id || null, 'web', true, Number(id)]
+            'INSERT INTO expenses (user_id, amount, currency, description, category_id, source, is_virtual, goal_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [user_id, Number(amount), goal.currency || 'ILS', `Transfer → ${goal.name}`, savingsCat?.category_id || null, 'web', true, Number(id), nowForSql()]
         );
 
         await conn.commit();

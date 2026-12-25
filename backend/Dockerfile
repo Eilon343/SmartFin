@@ -1,4 +1,5 @@
-FROM node:20-alpine
+# israeli-bank-scrapers declares node >= 22.22.2. Check its "engines" before changing this.
+FROM node:24-alpine
 WORKDIR /app
 RUN apk add --no-cache chromium
 ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true

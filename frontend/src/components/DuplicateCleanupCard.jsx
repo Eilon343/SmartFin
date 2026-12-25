@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useI18n } from '../context/I18nContext';
 import Icon from './ui/Icon';
 import Toast from './ui/Toast';
+import Collapse from './ui/Collapse';
+import { errorToast } from './ui/toastTone';
 import api from '../api/client';
+import { money } from '../lib/money';
 
 /**
  * Duplicate cleanup.
@@ -22,7 +25,7 @@ import api from '../api/client';
  *     stays hidden until then rather than showing an empty state in everyone's Settings.
  */
 
-const fmt = (n) => `₪${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fmt = (n) => money(n, 2);
 const shortDate = (d) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
 /** One hand-logged row beside the imported transaction that now covers it. */
@@ -47,7 +50,7 @@ function PairRow({ row, checked, onToggle, t }) {
           without it a long Hebrew merchant name widens the row instead of ellipsing —
           and the whole card scrolls sideways on a phone. */}
       <div className="stack" style={{ gap: 2, minWidth: 0, flex: 1 }}>
-        <div className="row" style={{ gap: 8, fontSize: 12.5, minWidth: 0 }}>
+        <div className="row" style={{ gap: 8, fontSize: 'var(--fs-meta)', minWidth: 0 }}>
           <span className="muted-2" style={{ minWidth: 48, flexShrink: 0 }}>{shortDate(row.date)}</span>
           <span dir="ltr" style={{ fontWeight: 500, flexShrink: 0 }}>{fmt(row.amount)}</span>
           <span
@@ -58,7 +61,7 @@ function PairRow({ row, checked, onToggle, t }) {
           </span>
         </div>
         {/* The evidence it is safe to go. */}
-        <div className="row" style={{ gap: 8, fontSize: 12, minWidth: 0 }}>
+        <div className="row" style={{ gap: 8, fontSize: 'var(--fs-xs)', minWidth: 0 }}>
           <span className="muted-2" style={{ minWidth: 48, flexShrink: 0 }}>↔ {shortDate(row.match.date)}</span>
           <span
             className="muted-2"
@@ -67,7 +70,7 @@ function PairRow({ row, checked, onToggle, t }) {
             {row.match.description}
           </span>
           {row.match.account && (
-            <span className="muted-2" style={{ fontSize: 11, opacity: 0.7, flexShrink: 0 }}>·{row.match.account}</span>
+            <span className="muted-2" style={{ fontSize: 'var(--fs-xs)', opacity: 0.7, flexShrink: 0 }}>·{row.match.account}</span>
           )}
         </div>
       </div>
@@ -82,10 +85,10 @@ function Section({ titleKey, data, selected, toggle, toggleAll, t }) {
   return (
     <div style={{ marginTop: 14 }}>
       <div className="between" style={{ marginBottom: 2 }}>
-        <span style={{ fontWeight: 600, fontSize: 12.5 }}>
+        <span style={{ fontWeight: 600, fontSize: 'var(--fs-meta)' }}>
           {t(titleKey)} <span className="muted-2">({data.matched_count})</span>
         </span>
-        <button className="btn ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => toggleAll(!allOn)}>
+        <button className="btn ghost" style={{ height: 24, fontSize: 'var(--fs-xs)' }} onClick={() => toggleAll(!allOn)}>
           {allOn ? t('cleanup_deselect_all') : t('cleanup_select_all')}
         </button>
       </div>
@@ -100,10 +103,10 @@ function Section({ titleKey, data, selected, toggle, toggleAll, t }) {
 function Stat({ value, label, tone }) {
   return (
     <div className="stack" style={{ gap: 1, minWidth: 0 }}>
-      <span dir="ltr" style={{ fontSize: 19, fontWeight: 600, color: tone || 'var(--text-1)', lineHeight: 1.2 }}>
+      <span dir="ltr" style={{ fontSize: 'var(--fs-lg)', fontWeight: 600, color: tone || 'var(--text-1)', lineHeight: 1.2 }}>
         {value}
       </span>
-      <span className="muted-2" style={{ fontSize: 11.5 }}>{label}</span>
+      <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>{label}</span>
     </div>
   );
 }
@@ -132,7 +135,7 @@ export default function DuplicateCleanupCard() {
         setSelExp(new Set(dupes.data.expenses.matched.map((r) => r.id)));
         setSelInc(new Set(dupes.data.income.matched.map((r) => r.id)));
       })
-      .catch(() => setToast(t('cleanup_err_scan')))
+      .catch(() => setToast(errorToast(t('cleanup_err_scan'))))
       .finally(() => setBusy(false));
   }, [t]);
 
@@ -162,7 +165,7 @@ export default function DuplicateCleanupCard() {
       );
       await load();
     } catch (err) {
-      setToast(err.response?.data?.error || t('cleanup_err_remove'));
+      setToast(errorToast(err.response?.data?.error || t('cleanup_err_remove')));
     } finally {
       setBusy(false);
     }
@@ -176,7 +179,7 @@ export default function DuplicateCleanupCard() {
       setLastBatch(null);
       await load();
     } catch {
-      setToast(t('cleanup_err_restore'));
+      setToast(errorToast(t('cleanup_err_restore')));
     } finally {
       setBusy(false);
     }
@@ -205,10 +208,10 @@ export default function DuplicateCleanupCard() {
           <Icon name="refresh-cw" size={13} /> {t('cleanup_rescan')}
         </button>
       </div>
-      <div className="muted" style={{ fontSize: 13, marginBottom: 14 }}>{t('cleanup_sub')}</div>
+      <div className="muted" style={{ fontSize: 'var(--fs-meta)', marginBottom: 14 }}>{t('cleanup_sub')}</div>
 
       {matchedCount === 0 ? (
-        <div className="muted-2" style={{ fontSize: 12.5 }}>{t('cleanup_all_clear')}</div>
+        <div className="muted-2" style={{ fontSize: 'var(--fs-meta)' }}>{t('cleanup_all_clear')}</div>
       ) : (
         <>
           {/* The summary is the whole story for most people. */}
@@ -237,27 +240,28 @@ export default function DuplicateCleanupCard() {
             <div style={{ marginBottom: 12 }}>
               <button
                 className="btn ghost"
-                style={{ height: 26, fontSize: 12, paddingInline: 0 }}
+                aria-expanded={showKept}
+                style={{ height: 26, fontSize: 'var(--fs-xs)', paddingInline: 0 }}
                 onClick={() => setShowKept((v) => !v)}
               >
                 <Icon name={showKept ? 'chevron-down' : 'chevron-right'} size={13} />
                 {t('cleanup_kept_toggle').replace('{count}', keptCount)}
               </button>
-              {showKept && (
+              <Collapse open={showKept}>
                 <div className="stack" style={{ gap: 3, marginTop: 6, paddingInlineStart: 18 }}>
-                  <span className="muted-2" style={{ fontSize: 11.5 }}>{t('cleanup_kept_hint')}</span>
+                  <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>{t('cleanup_kept_hint')}</span>
                   {keptRows.map((r) => (
-                    <span key={`${r.id}-${r.amount}`} className="muted-2" style={{ fontSize: 11.5 }}>
+                    <span key={`${r.id}-${r.amount}`} className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>
                       • {shortDate(r.date)} <span dir="ltr">{fmt(r.amount)}</span> — {r.description || t('cleanup_no_description')}
                     </span>
                   ))}
                   {keptCount > keptRows.length && (
-                    <span className="muted-2" style={{ fontSize: 11.5 }}>
+                    <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>
                       {t('cleanup_kept_more').replace('{count}', keptCount - keptRows.length)}
                     </span>
                   )}
                 </div>
-              )}
+              </Collapse>
             </div>
           )}
 
@@ -273,12 +277,12 @@ export default function DuplicateCleanupCard() {
               >
                 <Icon name="trash-2" size={13} /> {t('cleanup_remove_btn').replace('{count}', totalSelected)}
               </button>
-              <button className="btn" onClick={() => setExpanded((v) => !v)} disabled={busy}>
+              <button className="btn" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)} disabled={busy}>
                 <Icon name={expanded ? 'chevron-up' : 'sliders-horizontal'} size={13} />
                 {expanded ? t('cleanup_review_hide') : t('cleanup_review_show')}
               </button>
             </div>
-            <span className="muted-2" style={{ fontSize: 12 }}>
+            <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>
               {t('cleanup_undo_hint').replace('{days}', scan.restore_window_days)}
             </span>
           </div>
@@ -287,7 +291,7 @@ export default function DuplicateCleanupCard() {
               hundred rows cannot push the rest of Settings off the screen — capped against
               the viewport as well, since a flat 420px is most of a phone screen and would
               leave two nested scrollbars fighting each other. */}
-          {expanded && (
+          <Collapse open={expanded}>
             <div
               style={{
                 marginTop: 6, maxHeight: 'min(420px, 55vh)', overflowY: 'auto',
@@ -312,7 +316,7 @@ export default function DuplicateCleanupCard() {
                 t={t}
               />
             </div>
-          )}
+          </Collapse>
         </>
       )}
 
@@ -326,10 +330,10 @@ export default function DuplicateCleanupCard() {
           }}
         >
           <div className="stack" style={{ gap: 2 }}>
-            <span style={{ fontSize: 13, fontWeight: 500 }}>
+            <span style={{ fontSize: 'var(--fs-meta)', fontWeight: 500 }}>
               {t('cleanup_archive_title').replace('{count}', archivedCount)}
             </span>
-            <span className="muted-2" style={{ fontSize: 12 }}>
+            <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>
               {t('cleanup_archive_hint').replace('{days}', archive.restore_window_days)}
             </span>
           </div>

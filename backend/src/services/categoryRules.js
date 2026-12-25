@@ -63,6 +63,15 @@ function ruleCategoryOf(description, memo = '') {
 }
 
 /**
+ * The rule category for a staged row. Max's memo is ignored: since scraper 6.13 it carries
+ * the promotion club ("club: discount"), and a fuel or health-fund club would file any
+ * purchase it discounted under Transport or Health. Gemini still sees the memo as a hint.
+ */
+function ruleCategoryOfRow(row) {
+    return ruleCategoryOf(row.description, row.company_id === 'max' ? '' : row.memo);
+}
+
+/**
  * The extra context sent to Gemini for a row. Card issuers (Max, Visa Cal) classify every
  * purchase themselves and the scraper passes that label through as `category`; it is a
  * far better signal than a truncated merchant name, and was being thrown away.
@@ -78,4 +87,4 @@ function geminiHintOf(row) {
     return parts.length ? `${row.description || ''} (${parts.join('; ')})` : (row.description || '');
 }
 
-module.exports = { ruleCategoryOf, geminiHintOf, RULES };
+module.exports = { ruleCategoryOf, ruleCategoryOfRow, geminiHintOf, RULES };

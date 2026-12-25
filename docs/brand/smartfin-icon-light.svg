@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="SmartFin">
+  <rect width="512" height="512" rx="114" fill="#F6F7F9"/>
+  <path fill="#07090D" transform="translate(256 256) scale(0.2483) translate(-967 -966)" d="M426 1570 L758 1570 L845 1213 L1272 1213 L1365 915 L918 915 L950 785 C966 720 1005 684 1078 684 L1390 684 C1425 684 1453 660 1462 628 L1503 455 C1515 405 1482 362 1435 362 L1075 362 C860 362 687 500 638 700 Z"/>
+</svg>

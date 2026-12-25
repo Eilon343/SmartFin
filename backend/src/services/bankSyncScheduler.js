@@ -5,29 +5,14 @@ const { sendPush } = require('../utils/push');
 const { zonedParts, instantAtLocalHour } = require('../utils/zonedTime');
 const bankCompanies = require('../config/bankCompanies');
 const { scrapeAccount, SCRAPER_ERROR_TYPES } = require('./bankScraperService');
-const { ruleCategoryOf, geminiHintOf } = require('./categoryRules');
+const { ruleCategoryOfRow, geminiHintOf } = require('./categoryRules');
 const commitments = require('./commitments');
-
-// A current account shows one lump settlement per card per month ("2624 - ישראכרט בע\"מ"),
-// while the card connection shows the individual purchases behind it. Importing both would
-// double-count, so a settlement row is skipped — but ONLY when that card is actually
-// connected, otherwise the money would vanish from the books entirely.
-const CARD_SETTLEMENT_PATTERNS = [
-    { companyId: 'isracard', pattern: /ישראכרט|isracard/i },
-    // A Leumi debit card is issued by MAX, and each swipe posts to the Leumi account on its
-    // own ("לאומי דביט", plus the monthly "דמי כרטיס דביט") as well as to the MAX feed with
-    // the real merchant. Per purchase rather than a monthly lump, but the same duplicate.
-    { companyId: 'max', pattern: /מקס איט|max it|לאומי קארד|לאומי דביט|דמי כרטיס דביט/i },
-    // "כאל" must stand alone — it is a substring of ordinary words like מיכאל,
-    // and a false match here silently deletes a real transaction.
-    // Leumi shows the monthly Cal debit as "כרטיסי אשראי-י" (Cal's legal name, כרטיסי
-    // אשראי לישראל, cut short by the bank's direct-debit label). It was not matched, so on
-    // a real Leumi + Cal account every Cal purchase was counted twice — once per swipe
-    // from the card feed and again as the ~₪2,000 lump on the 10th. Anchored to the whole
-    // description so an unrelated row that merely mentions credit cards is not skipped.
-    { companyId: 'visaCal', pattern: /ויזה כאל|כ\.א\.ל|(?<![א-ת])כאל(?![א-ת])|כרטיסי אשראי לישראל|^\s*כרטיסי אשראי(-י)?\s*$/i },
-    { companyId: 'amex', pattern: /אמריקן אקספרס|american express|amex/i },
-];
+const incomeCycles = require('./incomeCycles');
+const ledger = require('./importLedger');
+const { settlementIssuerOf, reconcileSettlements } = require('./settlements');
+const { isOwnTransfer, reconcileTransfers } = require('./ownTransfers');
+const exchange = require('./exchange');
+const cy = require('./cycle');
 
 /**
  * Money coming back that is NOT income — it reverses spending you already recorded.
@@ -60,17 +45,12 @@ function isRefund(description) {
     return REFUND_PATTERNS.some((p) => p.test(description || ''));
 }
 
-function settlementIssuerOf(description) {
-    const match = CARD_SETTLEMENT_PATTERNS.find((p) => p.pattern.test(description || ''));
-    return match ? match.companyId : null;
-}
-
 /**
  * Decides what a staged transaction becomes. Pure — no DB, no network — so every
  * rule below is unit-testable.
  *
  * @param {object} row  a bank_transactions_raw row joined with its connection's company_id
- * @param {Set<string>} connectedCardIssuers  company ids of cards this user has connected
+ * @param {Set<string>} connectedCardIssuers  company ids of cards this user has, or had, connected
  * @returns {{action: 'expense'|'income'|'skip', amount: number, reason: string}}
  */
 function classifyRow(row, connectedCardIssuers = new Set()) {
@@ -85,9 +65,14 @@ function classifyRow(row, connectedCardIssuers = new Set()) {
 
     // A bank settlement duplicates the card's own transactions — but only skip it when
     // that card is actually connected, otherwise the money would vanish from the books.
+    // Set aside for now: reconcileSettlements then puts back whatever the card does not cover.
     const issuer = settlementIssuerOf(row.description);
     if (issuer && connectedCardIssuers.has(issuer)) {
         return { action: 'skip', amount: 0, reason: `settlement_of_${issuer}` };
+    }
+
+    if (isOwnTransfer(row.description)) {
+        return { action: 'skip', amount: 0, reason: 'own_transfer' };
     }
 
     if (amount < 0) {
@@ -121,7 +106,11 @@ const DRAIN_BATCH_SIZE = 40; // categorized in a single Gemini call, so this is 
 // scrape took), so over a few months the sync time walked all the way around the clock.
 const SYNC_HOURS_LOCAL = [7, 19];
 const FIRST_SYNC_LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000; // 3 months
-const INCREMENTAL_OVERLAP_MS = 3 * 24 * 60 * 60 * 1000; // 3 days, late-settling txns
+// Every sync reads this far back again. A purchase is dated by the day it was made but may only
+// appear when it settles, and an issuer that reports settled charges alone (Isracard, Amex) can
+// take a whole billing cycle. With three days, everything slower than that was lost for good.
+// Reading a row again is free: it hashes to the same identity.
+const INCREMENTAL_OVERLAP_MS = 45 * 24 * 60 * 60 * 1000;
 const RETRY_ERRORED_AFTER_MS = 60 * 60 * 1000; // a transient scrape failure gets another go in an hour
 const MAX_IMPORT_ATTEMPTS = 3; // tries before a staged row is parked as 'failed'
 const BANK_TIMEZONE = 'Asia/Jerusalem';
@@ -194,8 +183,8 @@ function bankDateOf(value) {
  */
 const STAGE_TXN_QUERY =
     `INSERT INTO bank_transactions_raw
-      (bank_connection_id, user_id, external_hash, account_number, txn_date, description, memo, charged_amount, currency, status, raw_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (bank_connection_id, user_id, external_hash, account_number, txn_date, description, memo, charged_amount, currency, status, raw_json, import_status, expense_id, income_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE status = VALUES(status), raw_json = VALUES(raw_json)`;
 
 const BALANCE_SNAPSHOT_QUERY =
@@ -260,14 +249,34 @@ const DUE_CONNECTIONS_QUERY =
  * How far back a scrape should reach.
  *
  * Keyed on last_sync_at, NOT on status: a connection whose first sync failed sits in
- * 'error', and reading that as an incremental sync would look back three days instead
- * of three months and silently skip the entire backfill.
+ * 'error', and reading that as an incremental sync would shorten the first backfill.
  */
 function syncWindowStart(connection, now = Date.now()) {
     // full_resync_pending: a one-off full re-scrape (migration 016 arms it on card
     // connections so installment payments the old scrape options dropped get backfilled).
     if (!connection.last_sync_at || connection.full_resync_pending) return new Date(now - FIRST_SYNC_LOOKBACK_MS);
     return new Date(new Date(connection.last_sync_at).getTime() - INCREMENTAL_OVERLAP_MS);
+}
+
+/**
+ * The bank corrected a transaction that is already in the books: the same row takes the new
+ * figures. An amount the user has changed by hand since is left as they set it.
+ */
+async function applyRevision(old, fresh) {
+    const { txn } = fresh;
+    await db.query(
+        `UPDATE bank_transactions_raw SET external_hash=?, txn_date=?, description=?, charged_amount=?, currency=?, raw_json=? WHERE id=?`,
+        [fresh.hash, fresh.date, txn.description, txn.chargedAmount, txn.chargedCurrency || 'ILS', JSON.stringify(txn), old.id]
+    );
+    if (exchange.normalizeCurrency(txn.chargedCurrency) !== 'ILS') return;
+    for (const [table, pk, id] of [['expenses', 'expense_id', old.expense_id], ['income', 'income_id', old.income_id]]) {
+        if (!id) continue;
+        await db.query(
+            `UPDATE ${table} SET created_at = IF(DATE(created_at) = ?, ?, created_at),
+                    amount = IF(ABS(amount) = ?, SIGN(amount) * ?, amount) WHERE ${pk} = ?`,
+            [old.date, fresh.date, Math.abs(old.amount), Math.abs(fresh.amount), id]
+        );
+    }
 }
 
 async function syncConnection(connection) {
@@ -356,15 +365,17 @@ async function syncConnection(connection) {
     // ON DUPLICATE KEY UPDATE that merely matched an existing row still reports 1 and
     // every re-sync claimed to have found new transactions.
     const [knownRows] = await db.query(
-        'SELECT external_hash FROM bank_transactions_raw WHERE bank_connection_id = ?',
+        `SELECT id, external_hash, account_number, DATE_FORMAT(txn_date, '%Y-%m-%d') AS date, description,
+                charged_amount, status, import_status, expense_id, income_id
+         FROM bank_transactions_raw WHERE bank_connection_id = ?`,
         [connection.id]
     );
-    const knownHashes = new Set(knownRows.map((r) => r.external_hash));
+    const known = new Map(knownRows.map((r) => [r.external_hash, r]));
+    // What this account imported before it was disconnected and connected again.
+    const history = await ledger.loadHistory(connection.user_id, connection.company_id);
 
-    let inserted = 0;
-    let seen = 0;
+    const scraped = [];
     for (const account of result.accounts) {
-        seen += account.txns.length;
         // Counts repeats of otherwise-identical transactions so the fallback identity
         // can tell them apart (see hashTxn).
         const occurrences = new Map();
@@ -372,36 +383,73 @@ async function syncConnection(connection) {
             const contentKey = `${txn.date}|${txn.chargedAmount}|${txn.description}`;
             const occurrence = occurrences.get(contentKey) || 0;
             occurrences.set(contentKey, occurrence + 1);
-
-            const hash = hashTxn({
-                accountNumber: account.accountNumber,
-                date: txn.date,
-                chargedAmount: txn.chargedAmount,
+            scraped.push({
+                txn,
+                account: account.accountNumber,
+                date: bankDateOf(txn.date),
+                amount: Number(txn.chargedAmount),
                 description: txn.description,
-                occurrence,
+                hash: hashTxn({
+                    accountNumber: account.accountNumber,
+                    date: txn.date,
+                    chargedAmount: txn.chargedAmount,
+                    description: txn.description,
+                    occurrence,
+                }),
             });
-            const isNew = !knownHashes.has(hash);
-            knownHashes.add(hash);
-
-            await db.query(
-                STAGE_TXN_QUERY,
-                [
-                    connection.id,
-                    connection.user_id,
-                    hash,
-                    account.accountNumber,
-                    bankDateOf(txn.date),
-                    txn.description,
-                    txn.memo || null,
-                    txn.chargedAmount,
-                    txn.chargedCurrency || 'ILS',
-                    txn.status,
-                    JSON.stringify(txn),
-                ]
-            );
-            if (isNew) inserted++;
         }
     }
+    const seen = scraped.length;
+
+    // Stored rows the bank no longer returns although this scrape asked for their dates. A day
+    // of margin, because the scraper compares instants and the edge day may be cut. An account
+    // that returned nothing at all says nothing about its rows.
+    const seenHashes = new Set(scraped.map((s) => s.hash));
+    const answered = new Set(scraped.map((s) => s.account));
+    const reliableFrom = cy.addDays(bankDateOf(startDate), 1);
+    const missing = knownRows
+        .filter((r) => !seenHashes.has(r.external_hash) && answered.has(r.account_number) && r.date > reliableFrom)
+        .map((r) => ({ ...r, account: r.account_number, amount: Number(r.charged_amount) }));
+    const revisions = ledger.matchRevisions(
+        scraped.filter((s) => !known.has(s.hash) && !history.has(s.hash) && s.txn.status === 'completed'),
+        missing.filter((r) => r.status === 'completed' && r.import_status === 'imported')
+    );
+
+    let inserted = 0;
+    for (const s of scraped) {
+        const { txn, hash } = s;
+        const replaced = revisions.get(s);
+        if (replaced) {
+            await applyRevision(replaced, s);
+            continue;
+        }
+        const before = history.get(hash);
+        await db.query(
+            STAGE_TXN_QUERY,
+            [
+                connection.id,
+                connection.user_id,
+                hash,
+                s.account,
+                s.date,
+                txn.description,
+                txn.memo || null,
+                txn.chargedAmount,
+                txn.chargedCurrency || 'ILS',
+                txn.status,
+                JSON.stringify(txn),
+                before ? 'imported' : 'pending_categorization',
+                before?.expense_id ?? null,
+                before?.income_id ?? null,
+            ]
+        );
+        if (!known.has(hash) && !before) inserted++;
+    }
+
+    // A pending charge that is gone was cancelled, or has settled under another amount and is
+    // staged again as that. It was never imported, so nothing in the books changes.
+    const gone = missing.filter((r) => r.status === 'pending' && r.import_status === 'pending_categorization');
+    if (gone.length) await db.query('DELETE FROM bank_transactions_raw WHERE id IN (?)', [gone.map((r) => r.id)]);
 
     // The balance the bank itself reports. One snapshot per account per local day; a later
     // sync the same day overwrites it with the fresher figure. Cards are skipped: Max does
@@ -441,46 +489,6 @@ async function syncConnection(connection) {
             renotify: true,
         });
     }
-}
-
-/**
- * When a card is connected after its bank settlements were already imported, those
- * settlement expenses become duplicates of the card's own purchases. Retire them:
- * drop the expense rows and mark the staging rows 'skipped'. Runs once per successful
- * card sync and is idempotent — a second pass finds nothing left to retire.
- */
-async function reconcileSettlements(userId, cardCompanyId) {
-    const entry = CARD_SETTLEMENT_PATTERNS.find((p) => p.companyId === cardCompanyId);
-    if (!entry) return;
-
-    // Income too: a refund on a Leumi debit card posts to the bank as a "לאומי דביט"
-    // CREDIT while the card feed already books it as a negative expense, so the bank copy
-    // landed in income as phantom earnings.
-    const [rows] = await db.query(
-        `SELECT t.id, t.expense_id, t.income_id, t.description FROM bank_transactions_raw t
-         JOIN bank_connections c ON c.id = t.bank_connection_id
-         WHERE t.user_id = ? AND t.import_status = 'imported'
-           AND (t.expense_id IS NOT NULL OR t.income_id IS NOT NULL)
-           AND c.company_id <> ?`,
-        [userId, cardCompanyId]
-    );
-    const targets = rows.filter((r) => entry.pattern.test(r.description || ''));
-    if (targets.length === 0) return;
-
-    for (const row of targets) {
-        // Unlink before deleting — bank_transactions_raw.expense_id/income_id are FKs.
-        await db.query("UPDATE bank_transactions_raw SET import_status='skipped', expense_id=NULL, income_id=NULL WHERE id=?", [row.id]);
-        if (row.expense_id) {
-            await db.query('DELETE FROM expenses WHERE expense_id = ? AND source = ?', [row.expense_id, 'bank_sync']);
-        }
-        if (row.income_id) {
-            await db.query("DELETE FROM income WHERE income_id = ? AND source = 'Bank Sync'", [row.income_id]);
-        }
-    }
-    console.log(
-        `Reconciled ${targets.length} ${cardCompanyId} settlement expense(s) for user ${userId} ` +
-        `— replaced by card-level transactions`
-    );
 }
 
 async function runSyncCycle() {
@@ -616,26 +624,37 @@ function txnDateOf(row) {
 }
 
 async function importExpense(row, amount, categoryName) {
-    const categoryId = categoryName ? await resolveOrCreateCategory(row.user_id, categoryName) : null;
-    const [ins] = await db.query(
-        'INSERT INTO expenses (user_id, amount, currency, description, category_id, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [row.user_id, amount, row.currency, row.description, categoryId, 'bank_sync', txnDateOf(row)]
-    );
+    const date = txnDateOf(row);
+    let id = await ledger.findOrphan('expenses', { userId: row.user_id, date, description: row.description, amount });
+    if (!id) {
+        const categoryId = categoryName ? await resolveOrCreateCategory(row.user_id, categoryName) : null;
+        const [ins] = await db.query(
+            'INSERT INTO expenses (user_id, amount, currency, description, category_id, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [row.user_id, amount, exchange.normalizeCurrency(row.currency), row.description, categoryId, 'bank_sync', date]
+        );
+        id = ins.insertId;
+    }
     await db.query(
         "UPDATE bank_transactions_raw SET import_status='imported', expense_id=? WHERE id=?",
-        [ins.insertId, row.id]
+        [id, row.id]
     );
 }
 
 async function importIncome(row, amount) {
     const date = txnDateOf(row);
-    const [ins] = await db.query(
-        "INSERT INTO income (user_id, source, amount, currency, type, month, description, created_at) VALUES (?, 'Bank Sync', ?, ?, 'variable', ?, ?, ?)",
-        [row.user_id, amount, row.currency, date.slice(0, 7), row.description, date]
-    );
+    let id = await ledger.findOrphan('income', { userId: row.user_id, date, description: row.description, amount });
+    if (!id) {
+        // The month is provisional: incomeCycles.refreshUser derives it from counted_on at the
+        // end of the drain, with the user's own cycle.
+        const [ins] = await db.query(
+            "INSERT INTO income (user_id, source, amount, currency, type, month, description, created_at, counted_on) VALUES (?, 'Bank Sync', ?, ?, 'variable', ?, ?, ?, ?)",
+            [row.user_id, amount, exchange.normalizeCurrency(row.currency), date.slice(0, 7), row.description, date, date]
+        );
+        id = ins.insertId;
+    }
     await db.query(
         "UPDATE bank_transactions_raw SET import_status='imported', income_id=? WHERE id=?",
-        [ins.insertId, row.id]
+        [id, row.id]
     );
 }
 
@@ -646,10 +665,12 @@ async function runCategorizationDrain() {
         );
         if (rows.length === 0) return;
 
-        // Which card issuers this user has connected — a bank settlement row is only
-        // safe to skip if its purchases are arriving from somewhere else.
+        // Which card issuers this user has, or had, connected. Whatever the state of the
+        // connection: what a settlement duplicates is the purchases already imported, and
+        // reconcileSettlements below measures exactly those.
         const [cardConns] = await db.query(
-            "SELECT DISTINCT user_id, company_id FROM bank_connections WHERE status = 'active'"
+            `SELECT DISTINCT user_id, company_id FROM bank_connections
+             UNION SELECT DISTINCT user_id, company_id FROM bank_import_history`
         );
         const connectedCards = new Set(
             cardConns
@@ -668,8 +689,18 @@ async function runCategorizationDrain() {
         // Settlements never reach Gemini or the ledger.
         const skipRows = rows.filter((r) => decisions.get(r.id).action === 'skip');
         for (const row of skipRows) {
-            await db.query("UPDATE bank_transactions_raw SET import_status='skipped' WHERE id=?", [row.id]);
+            const { reason } = decisions.get(row.id);
+            await db.query(
+                "UPDATE bank_transactions_raw SET import_status='skipped', skip_reason=? WHERE id=?",
+                [reason === 'own_transfer' ? reason : 'card_settlement', row.id]
+            );
         }
+        const settled = new Map(); // "user:issuer" → [user_id, issuer]
+        for (const row of skipRows) {
+            const issuer = decisions.get(row.id).reason === 'own_transfer' ? null : settlementIssuerOf(row.description);
+            if (issuer) settled.set(`${row.user_id}:${issuer}`, [row.user_id, issuer]);
+        }
+        for (const [userId, issuer] of settled.values()) await reconcileSettlements(userId, issuer);
 
         const liveRows = rows.filter((r) => decisions.get(r.id).action !== 'skip');
         const expenseRows = liveRows.filter((r) => decisions.get(r.id).action === 'expense');
@@ -684,7 +715,7 @@ async function runCategorizationDrain() {
             const reason = decisions.get(r.id).reason;
             if (reason === 'loan_disbursement') categoryByRowId.set(r.id, 'Loans');
             else if (reason !== 'reimbursement') {
-                const ruled = ruleCategoryOf(r.description, r.memo);
+                const ruled = ruleCategoryOfRow(r);
                 if (ruled) categoryByRowId.set(r.id, ruled);
             }
         }
@@ -743,17 +774,23 @@ async function runCategorizationDrain() {
                 }
             }
         }
+        // Shekels first: everything below reads the amounts that were just imported.
+        const foreignBy = new Map(liveRows.filter((r) => exchange.normalizeCurrency(r.currency) !== 'ILS').map((r) => [r.user_id, r.currency]));
+        for (const [userId, currency] of foreignBy) await exchange.settle(userId, currency);
+
         // Installment plans and detected subscriptions are derived from what was just
         // imported; refresh them in the same tick so a payment that moved from "projected"
         // to "imported" is never counted as both.
         for (const userId of importedBy.keys()) {
+            await reconcileTransfers(userId);
+            await incomeCycles.refreshUser(userId);
             await commitments.refreshUser(userId);
         }
 
         console.log(
             `Categorization drain: ${imported} imported ` +
             `(${expenseRows.length} expense, ${incomeRows.length} income), ` +
-            `${skipRows.length} card settlement(s) skipped`
+            `${skipRows.length} settlement(s) and own transfer(s) set aside`
         );
 
         // Notify only once the user's backlog is fully drained, so a multi-tick

@@ -1,4 +1,6 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
+import { AnimatePresence } from 'motion/react';
+import AmountField, { enteredAmount, OriginalAmount } from '../components/AmountField';
 import { useI18n } from '../context/I18nContext';
 import { currentMonth } from '../lib/month';
 import { useSettings } from '../context/SettingsContext';
@@ -6,7 +8,12 @@ import { currentCycle, getCycleOptions, incomeMonthOf } from '../lib/cycle';
 import api from '../api/client';
 import Icon from '../components/ui/Icon';
 import Modal from '../components/ui/Modal';
+import { money } from '../lib/money';
 import PageHeader from '../components/ui/PageHeader';
+import EmptyState from '../components/ui/EmptyState';
+import Folding from '../components/ui/Folding';
+import LoadError from '../components/ui/LoadError';
+import PeriodOptions from '../components/ui/PeriodOptions';
 import Sk from '../components/ui/Skeleton';
 
 const EMPTY_FORM = {
@@ -54,7 +61,7 @@ function fmtNum(n) {
 function TypeBadge({ type }) {
   const { t } = useI18n();
   return (
-    <span className={`chip ${type === 'fixed' ? 'up' : 'idg'}`} style={{ fontSize: 11 }}>
+    <span className={`chip ${type === 'fixed' ? 'up' : 'idg'}`} style={{ fontSize: 'var(--fs-xs)' }}>
       {t(type === 'fixed' ? 'dash_fixed' : 'dash_variable') || type}
     </span>
   );
@@ -77,21 +84,33 @@ export default function Income() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
 
+  // Only the newest request may fill the list, and it says which period it filled.
+  const requestSeq = useRef(0);
+  const [loadedMonth, setLoadedMonth] = useState(null);
   const reload = useCallback(() => {
-    setLoading(true);
+    const seq = ++requestSeq.current;
+    const newest = () => seq === requestSeq.current;
     Promise.all([
       api.get(`/income?month=${month}`),
       api.get(`/income/summary?month=${month}`),
     ])
       .then(([r1, r2]) => {
+        if (!newest()) return;
         setEntries(r1.data);
         setSummary(r2.data);
-        setError('');
+        setLoadFailed(false);
       })
-      .catch(() => setError(t('inc_err_load')))
-      .finally(() => setLoading(false));
+      // Clear the last period's rows: they would sit under this period's name.
+      .catch(() => { if (newest()) { setEntries([]); setSummary(null); setLoadFailed(true); } })
+      .finally(() => { if (newest()) { setLoadedMonth(month); setLoading(false); } });
   }, [month]);
+  // While another period loads, the old list stays (no jump) but is dimmed and its totals
+  // hidden, so it is never read as the new period's.
+  const stale = loadedMonth !== null && loadedMonth !== month && !loadFailed;
+  // A failed load leaves no list to keep on screen, so the skeleton shows the retry is under way.
+  const retry = () => { setLoading(true); reload(); };
 
   useEffect(() => { reload(); }, [reload]);
 
@@ -107,8 +126,7 @@ export default function Income() {
     setForm({
       income_id: entry.income_id,
       source: entry.source,
-      amount: entry.amount,
-      currency: entry.currency,
+      ...enteredAmount(entry),
       type: entry.type,
       month: entry.month,
       description: entry.description || '',
@@ -127,7 +145,7 @@ export default function Income() {
     setError('');
     const payload = {
       source: form.source.trim(),
-      amount: parseFloat(form.amount),
+      amount: parseFloat(String(form.amount).replace(',', '.')),
       currency: form.currency,
       type: form.type,
       month: form.month,
@@ -147,7 +165,7 @@ export default function Income() {
       closeModal();
       reload();
     } catch (err) {
-      setError(err.response?.data?.error || t('inc_err_load'));
+      setError(err.response?.data?.error || t('inc_err_save'));
     } finally {
       setSaving(false);
     }
@@ -161,30 +179,24 @@ export default function Income() {
       setDeleteTarget(null);
       reload();
     } catch (err) {
-      setError(err.response?.data?.error || t('inc_err_load'));
+      setError(err.response?.data?.error || t('inc_err_del'));
     } finally {
       setDeleting(false);
     }
   }
 
-  if (loading) return (
+  // An error belongs to the period that failed: once another is chosen, that one is loading.
+  if (loading || (loadFailed && loadedMonth !== month)) return (
     <div className="view-enter">
       <Sk width="25%" height={28} style={{ marginBottom: 8 }} />
       <Sk width="55%" height={13} style={{ marginBottom: 24 }} />
-      <Sk width={160} height={36} radius={10} style={{ marginBottom: 20 }} />
-      <div className="grid grid-3" style={{ marginBottom: 20 }}>
-        {[1,2,3].map(i => (
-          <div key={i} className="card card-pad-lg">
-            <Sk width="55%" height={11} style={{ marginBottom: 12 }} />
-            <Sk width="60%" height={36} style={{ marginBottom: 8 }} />
-            <Sk width="35%" height={11} />
-          </div>
-        ))}
+      <div className="exp-period" style={{ marginBottom: 18 }}>
+        <Sk width={220} height={44} radius={10} />
+        <Sk width={260} height={16} />
       </div>
       <div className="card" style={{ overflow: 'hidden' }}>
         <div className="between" style={{ padding: '18px 22px', borderBottom: '1px solid var(--line)' }}>
-          <Sk width={200} height={18} />
-          <Sk width={64} height={32} radius={8} />
+          <Sk width={120} height={18} />
         </div>
         <div style={{ padding: '12px 22px 20px' }}>
           {[1,2,3,4].map(i => <Sk key={i} height={44} radius={8} style={{ marginBottom: 8 }} />)}
@@ -195,112 +207,85 @@ export default function Income() {
 
   return (
     <div className="view-enter">
-      <PageHeader title={t('nav_income')} sub={t('inc_sub')} />
-      {error && !modalOpen && !deleteTarget && (
-        <div style={{ color: 'var(--rose)', padding: '10px 16px', background: 'var(--hover-bg-2)', borderRadius: 8, marginBottom: 20, fontSize: 13 }}>{error}</div>
-      )}
+      <PageHeader
+        title={t('nav_income')}
+        sub={t('inc_sub')}
+        actions={<button className="btn primary" onClick={openAdd}><Icon name="plus" size={14} /> {t('inc_add_btn')}</button>}
+      />
 
-      {/* Month picker */}
-      <div className="row" style={{ marginBottom: 20, gap: 10 }}>
+      <div className="exp-period" style={{ marginBottom: 18 }}>
         <div className="period-select-wrap">
-          <select
-            className="input period-select"
-            style={{ appearance: 'none', paddingRight: lang === 'he' ? 12 : 36, paddingLeft: lang === 'he' ? 36 : 12, cursor: 'pointer' }}
-            value={month}
-            onChange={e => setMonth(e.target.value)}
-          >
-            {getCycleOptions(settings, lang).map(o => (
-              <option key={o.iso} value={o.iso}>{o.label}</option>
-            ))}
+          <select className="input period-select" aria-label={t('ins_select_month')}
+            value={month} onChange={e => setMonth(e.target.value)}>
+            <PeriodOptions options={getCycleOptions(settings, lang)} current={currentCycle(settings)} />
           </select>
-          <Icon name="calendar" size={14} color="var(--text-3)" style={{ position: 'absolute', [lang === 'he' ? 'left' : 'right']: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+          <Icon name="calendar" size={14} color="var(--text-2)" className="period-select-icon" />
         </div>
+        {!loadFailed && !stale && <p className="exp-summary">
+          <strong className="mono tnum">{money(summary?.total ?? 0)}</strong> {t('inc_summary_total')}
+          {' · '}{t('inc_summary_fixed')} <span className="mono tnum">{money(summary?.fixed_total ?? 0)}</span>
+          {' · '}{t('inc_summary_var')} <span className="mono tnum">{money(summary?.variable_total ?? 0)}</span>
+        </p>}
       </div>
 
-      {/* Summary cards */}
-      <div className="grid grid-3" style={{ marginBottom: 20 }}>
-        <div className="card card-pad-lg">
-          <span className="meta-label">{t('inc_fixed')}</span>
-          <div className="big-num" style={{ fontSize: 36, marginTop: 8 }} dir="ltr">
-            <span className="ccy" style={{ fontSize: 20 }}>₪</span>
-            {fmtNum(summary?.fixed_total ?? 0)}
-          </div>
-          <span className="muted" style={{ fontSize: 12 }}>{t('inc_this_month')}</span>
-        </div>
-        <div className="card card-pad-lg">
-          <span className="meta-label">{t('inc_var_this_mo')}</span>
-          <div className="big-num" style={{ fontSize: 36, marginTop: 8 }} dir="ltr">
-            <span className="ccy" style={{ fontSize: 20 }}>₪</span>
-            {fmtNum(summary?.variable_total ?? 0)}
-          </div>
-          <span className="chip idg" style={{ marginTop: 6, fontSize: 11 }}>{t('inc_current_month')}</span>
-        </div>
-        <div className="card card-pad-lg">
-          <span className="meta-label">{t('inc_total')}</span>
-          <div className="big-num" style={{ fontSize: 36, marginTop: 8 }} dir="ltr">
-            <span className="ccy" style={{ fontSize: 20 }}>₪</span>
-            {fmtNum(summary?.total ?? 0)}
-          </div>
-          <span className="muted" style={{ fontSize: 12 }}>{t('inc_fixed_var')}</span>
-        </div>
-      </div>
-
-      {/* Entries table */}
-      <div className="card" style={{ overflow: 'hidden' }}>
+      {/* Entries */}
+      <div className="card" aria-busy={stale || undefined} style={{ overflow: 'hidden', opacity: stale ? 0.5 : 1, transition: 'opacity .15s' }}>
         <div className="between" style={{ padding: '18px 22px' }}>
-          <h3 className="h2">{t('inc_entries')} — {month}</h3>
-          <button className="btn primary" onClick={openAdd}>
-            <Icon name="plus" size={14} /> {t('common_add')}
-          </button>
+          <h2 className="h2">{t('inc_entries')}</h2>
         </div>
 
-        {entries.length === 0 ? (
-          <div style={{ padding: '24px 22px', color: 'var(--text-3)', fontSize: 13 }}>
-            {t('inc_no_entries')} {month}. {t('inc_click_add')}
-          </div>
+        {loadFailed ? (
+          <LoadError title={t('inc_err_load')} body="" onRetry={retry} />
+        ) : entries.length === 0 ? (
+          <EmptyState compact icon="wallet" title={t('inc_none_title')} body={t('inc_none_body')} />
         ) : (
-          <div style={{ padding: '0 22px 14px' }}>
-            {entries.map(entry => (
-              <div key={entry.income_id} className="inc-row">
-                <div className="inc-icon">
-                  <Icon name="trending-up" size={16} />
-                </div>
-                <div className="stack inc-text">
-                  <span className="inc-source">{entry.source}</span>
-                  <span className="muted-2 inc-meta">
-                    {entry.month}
-                    {entry.description ? ` · ${entry.description}` : ''}
-                  </span>
-                </div>
-                <span className="mono tnum inc-amount" style={{ fontSize: 13 }} dir="ltr">
-                  {entry.currency !== 'ILS' ? `${entry.currency} ` : '₪'}{fmtNum(entry.amount)}
-                </span>
-                {/* Badge and the two actions travel together so they can drop to a second
-                    line as one group on a phone, instead of squeezing the source name to
-                    nothing between them. */}
-                <div className="inc-actions">
-                  <TypeBadge type={entry.type} />
-                  <button
-                    className="btn ghost icon"
-                    style={{ width: 40, height: 40, color: 'var(--text-2)' }}
-                    onClick={() => openEdit(entry)}
-                    title={t('common_edit')}
-                    aria-label={t('common_edit')}
-                  >
-                    <Icon name="edit-2" size={13} />
-                  </button>
-                  <button
-                    className="btn ghost icon"
-                    style={{ width: 40, height: 40, color: 'var(--rose)' }}
-                    onClick={() => setDeleteTarget(entry)}
-                    title={t('common_delete')}
-                    aria-label={t('common_delete')}
-                  >
-                    <Icon name="trash-2" size={13} />
-                  </button>
-                </div>
-              </div>
-            ))}
+          <div key={loadedMonth} style={{ padding: '0 22px 14px' }}>
+            <AnimatePresence initial={false}>
+              {entries.map(entry => (
+                <Folding as="div" key={entry.income_id} className="fold-row">
+                  <div className="inc-row">
+                    <div className="inc-icon">
+                      <Icon name="trending-up" size={16} />
+                    </div>
+                    <div className="stack inc-text">
+                      <span className="inc-source">{entry.source}</span>
+                      <span className="muted-2 inc-meta">
+                        {new Date(`${entry.month}-01T00:00:00`).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'long', year: 'numeric' })}
+                        {entry.description ? ` · ${entry.description}` : ''}
+                        <OriginalAmount row={entry} before=" · " />
+                      </span>
+                    </div>
+                    <span className="mono tnum inc-amount" style={{ fontSize: 'var(--fs-sm)' }}>
+                      <bdi dir="ltr">{entry.currency !== 'ILS' ? `${entry.currency} ` : '₪'}{fmtNum(entry.amount)}</bdi>
+                    </span>
+                    {/* Badge and the two actions travel together so they can drop to a second
+                        line as one group on a phone, instead of squeezing the source name to
+                        nothing between them. */}
+                    <div className="inc-actions">
+                      <TypeBadge type={entry.type} />
+                      <button
+                        className="btn ghost icon"
+                        style={{ width: 40, height: 40, color: 'var(--text-2)' }}
+                        onClick={() => openEdit(entry)}
+                        title={t('common_edit')}
+                        aria-label={`${t('common_edit')}: ${entry.source}`}
+                      >
+                        <Icon name="edit-2" size={13} />
+                      </button>
+                      <button
+                        className="btn ghost icon"
+                        style={{ width: 40, height: 40, color: 'var(--rose)' }}
+                        onClick={() => setDeleteTarget(entry)}
+                        title={t('common_delete')}
+                        aria-label={`${t('common_delete')}: ${entry.source}`}
+                      >
+                        <Icon name="trash-2" size={13} />
+                      </button>
+                    </div>
+                  </div>
+                </Folding>
+              ))}
+            </AnimatePresence>
           </div>
         )}
       </div>
@@ -321,8 +306,8 @@ export default function Income() {
           color: var(--emerald); flex-shrink: 0;
         }
         .inc-text { min-width: 0; }
-        .inc-source { font-weight: 500; font-size: 13.5px; }
-        .inc-meta { font-size: 11px; }
+        .inc-source { font-weight: 500; font-size: var(--fs-sm); }
+        .inc-meta { font-size: var(--fs-xs); }
         /* Both lines ellipsize rather than wrapping: a two-line source name and a
            description clipped mid-word are what made these rows look broken. */
         .inc-source, .inc-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -342,15 +327,15 @@ export default function Income() {
 
 
       {/* Add Modal */}
-      <Modal open={modalOpen} onClose={closeModal}>
-        <div style={{ padding: '24px 28px', minWidth: 360 }}>
-          <h3 className="h2" style={{ marginBottom: 20 }}>
+      <Modal open={modalOpen} onClose={closeModal} label={form.income_id ? t('inc_edit') : t('inc_new')}>
+        <div>
+          <h2 className="h2" style={{ marginBottom: 20 }}>
             {form.income_id ? t('inc_edit') : t('inc_new')}
-          </h3>
+          </h2>
           <form onSubmit={handleSave} className="stack" style={{ gap: 14 }}>
             <div className="field">
-              <label>{t('inc_source')}</label>
-              <input
+              <label htmlFor="inc-inc-source">{t('inc_source')}</label>
+              <input id="inc-inc-source"
                 className="input"
                 placeholder={t('inc_eg_source')}
                 value={form.source}
@@ -358,36 +343,13 @@ export default function Income() {
                 autoFocus
               />
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 90px', gap: 12 }}>
+            <AmountField id="inc-amt" amount={form.amount} currency={form.currency}
+              onAmount={amount => setForm(f => ({ ...f, amount }))}
+              onCurrency={currency => setForm(f => ({ ...f, currency }))} />
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
               <div className="field">
-                <label>{t('dash_amt')}</label>
-                <input
-                  className="input mono"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder="0.00"
-                  value={form.amount}
-                  onChange={e => setForm(f => ({ ...f, amount: e.target.value }))}
-                />
-              </div>
-              <div className="field">
-                <label>{t('inc_currency')}</label>
-                <select
-                  className="select"
-                  value={form.currency}
-                  onChange={e => setForm(f => ({ ...f, currency: e.target.value }))}
-                >
-                  <option value="ILS">ILS</option>
-                  <option value="USD">USD</option>
-                  <option value="EUR">EUR</option>
-                </select>
-              </div>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <div className="field">
-                <label>{t('inc_type')}</label>
-                <select
+                <label htmlFor="inc-inc-type">{t('inc_type')}</label>
+                <select id="inc-inc-type"
                   className="select"
                   value={form.type}
                   onChange={e => setForm(f => ({ ...f, type: e.target.value }))}
@@ -397,25 +359,23 @@ export default function Income() {
                 </select>
               </div>
               <div className="field">
-                <label>{t('inc_month')}</label>
+                <label htmlFor="inc-inc-month">{t('inc_month')}</label>
                 <div style={{ position: 'relative' }}>
-                  <select
-                    className="input"
-                    style={{ appearance: 'none', paddingRight: lang === 'he' ? 12 : 36, paddingLeft: lang === 'he' ? 36 : 12, cursor: 'pointer', width: '100%' }}
+                  <select id="inc-inc-month"
+                    className="input period-select"
+                    style={{ width: '100%', maxWidth: 'none' }}
                     value={form.month}
                     onChange={e => setForm(f => ({ ...f, month: e.target.value }))}
                   >
-                    {getMonthOptions(lang).map(o => (
-                      <option key={o.iso} value={o.iso}>{o.label}</option>
-                    ))}
+                    <PeriodOptions options={getMonthOptions(lang)} current={currentMonth()} />
                   </select>
                   <Icon name="calendar" size={14} color="var(--text-3)" style={{ position: 'absolute', [lang === 'he' ? 'left' : 'right']: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
                 </div>
               </div>
             </div>
             <div className="field">
-              <label>{t('inc_desc')}</label>
-              <input
+              <label htmlFor="inc-inc-desc">{t('inc_desc')}</label>
+              <input id="inc-inc-desc"
                 className="input"
                 placeholder={t('inc_eg_desc')}
                 value={form.description}
@@ -423,9 +383,7 @@ export default function Income() {
               />
             </div>
             {error && (
-              <div style={{
-                color: 'var(--rose)', fontSize: 13, marginTop: 4
-              }}>{error}</div>
+              <div className="form-error" role="alert">{error}</div>
             )}
             <div className="row" style={{ gap: 10, justifyContent: 'flex-end', marginTop: 4 }}>
               <button type="button" className="btn" onClick={closeModal}>{t('common_cancel')}</button>
@@ -438,15 +396,15 @@ export default function Income() {
       </Modal>
 
       {/* Delete confirmation */}
-      <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)}>
-        <div style={{ padding: '24px 28px', minWidth: 320 }}>
-          <h3 className="h2" style={{ marginBottom: 10 }}>{t('inc_del_title')}</h3>
-          <p style={{ color: 'var(--text-2)', fontSize: 13, marginBottom: 20 }}>
-            {t('inc_del_confirm')} <strong style={{ color: 'var(--text-0)' }}>{deleteTarget?.source}</strong> ({deleteTarget?.month})?
+      <Modal open={!!deleteTarget} onClose={() => { setDeleteTarget(null); setError(''); }} label={t('inc_del_title')}>
+        <div>
+          <h2 className="h2" style={{ marginBottom: 10 }}>{t('inc_del_title')}</h2>
+          <p style={{ color: 'var(--text-2)', fontSize: 'var(--fs-meta)', marginBottom: 20 }}>
+            {t('inc_del_confirm')} <strong style={{ color: 'var(--text-0)' }}>{deleteTarget?.source}</strong> ({deleteTarget && new Date(`${deleteTarget.month}-01T00:00:00`).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-US', { month: 'long', year: 'numeric' })})?
           </p>
-          {error && <div style={{ color: 'var(--rose)', fontSize: 13, marginBottom: 15 }}>{error}</div>}
+          {error && <div className="form-error" role="alert" style={{ marginBottom: 15 }}>{error}</div>}
           <div className="row" style={{ gap: 10, justifyContent: 'flex-end' }}>
-            <button className="btn" onClick={() => setDeleteTarget(null)}>{t('common_cancel')}</button>
+            <button className="btn" onClick={() => { setDeleteTarget(null); setError(''); }}>{t('common_cancel')}</button>
             <button className="btn danger" onClick={handleDelete} disabled={deleting}>
               {deleting ? t('common_saving') : t('common_delete')}
             </button>

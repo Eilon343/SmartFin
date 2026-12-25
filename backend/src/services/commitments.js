@@ -15,6 +15,10 @@ const { buildPlans } = require('./installments');
 const { detectRecurring } = require('./recurringDetector');
 const { ruleCategoryOf } = require('./categoryRules');
 const { matchRepayments, applyPayment } = require('./loanPayments');
+const { removeCopies } = require('./importLedger');
+const incomeCycles = require('./incomeCycles');
+const { CARD_SETTLEMENT_PATTERNS, reconcileSettlements } = require('./settlements');
+const { reconcileTransfers } = require('./ownTransfers');
 const { zonedParts } = require('../utils/zonedTime');
 
 const CARD_COMPANIES = Object.entries(bankCompanies).filter(([, c]) => c.kind === 'card').map(([id]) => id);
@@ -103,12 +107,23 @@ async function syncDetectedSubscriptions(userId, now = new Date()) {
     if (candidates.length === 0) return 0;
 
     const [existing] = await db.query(
-        'SELECT name, match_key FROM subscriptions WHERE user_id = ?',
+        'SELECT subscription_id, name, match_key, amount, auto_detected FROM subscriptions WHERE user_id = ?',
         [userId]
     );
     const keys = new Set((existing || []).map((s) => s.match_key).filter(Boolean));
     const names = new Set((existing || []).map((s) => String(s.name || '').trim().toLowerCase()));
     const categoryIdByName = new Map((rows || []).filter((r) => r.category).map((r) => [r.category, r.category_id]));
+
+    // A price that changed: the bank's latest charge is what the next one will cost.
+    for (const c of candidates) {
+        const payee = c.match_key.replace(/\|\d+$/, '');
+        const mine = (existing || []).filter((s) => s.auto_detected && String(s.match_key || '').replace(/\|\d+$/, '') === payee);
+        const same = candidates.filter((o) => o.match_key.replace(/\|\d+$/, '') === payee);
+        // One plan on each side, or it is not known which of them changed.
+        if (mine.length !== 1 || same.length !== 1 || Number(mine[0].amount) === c.amount) continue;
+        await db.query('UPDATE subscriptions SET amount = ? WHERE subscription_id = ? AND user_id = ?', [c.amount, mine[0].subscription_id, userId]);
+        keys.add(c.match_key);
+    }
 
     let added = 0;
     for (const c of candidates) {
@@ -285,7 +300,15 @@ async function refreshAll() {
     }
     try {
         const [users] = await db.query('SELECT DISTINCT user_id FROM bank_connections');
-        for (const { user_id } of users || []) await refreshUser(user_id);
+        for (const { user_id } of users || []) {
+            // What earlier versions booked wrongly: second copies from a reconnect, own transfers counted as income, and
+            // settlements dropped although the card never delivered their purchases.
+            await removeCopies(user_id);
+            await reconcileTransfers(user_id);
+            for (const { companyId } of CARD_SETTLEMENT_PATTERNS) await reconcileSettlements(user_id, companyId);
+            await incomeCycles.refreshUser(user_id);
+            await refreshUser(user_id);
+        }
     } catch (err) {
         console.error('commitments.refreshAll failed:', err.message);
     }

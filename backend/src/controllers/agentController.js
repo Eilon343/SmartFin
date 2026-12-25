@@ -126,16 +126,10 @@ async function buildSnapshot(req) {
     const cycle = cy.resolveCycle(month, settings);
     const user_id = req.user.user_id;
 
-    const [pnl, budgets, insights, [subRows], [recentRows], commit] = await Promise.all([
+    const [pnl, budgets, insights, [recentRows], commit] = await Promise.all([
         run(expenseController.getPnL, req, { month }),
         run(expenseController.getBudgets, req, { month }),
         run(insightsController.getInsights, req, { month }),
-        db.query(
-            `SELECT s.name, s.amount, s.day_of_month, c.name AS category
-             FROM subscriptions s LEFT JOIN categories c ON s.category_id = c.category_id
-             WHERE s.user_id = ? AND s.active = TRUE AND s.paused = FALSE`,
-            [user_id]
-        ),
         db.query(
             `SELECT e.created_at, e.amount, e.description, c.name AS category
              FROM expenses e LEFT JOIN categories c ON e.category_id = c.category_id
@@ -173,12 +167,9 @@ async function buildSnapshot(req) {
         .sort((a, b) => b.spent - a.spent);
 
     const budgeted = categories.filter(c => c.budget != null);
-    // Same "has it been charged yet" test as getPnL, so this list sums to subscriptions_ahead.
-    const pnlToday = cy.todayISO();
-    const upcoming = subRows
-        .map(s => ({ name: s.name, amount: money(Number(s.amount)), category: s.category, date: cy.chargeDateInCycle(cycle, s.day_of_month) }))
-        .filter(s => s.date > pnlToday)
-        .sort((a, b) => a.date.localeCompare(b.date));
+    // getPnL's own list, so it always sums to subscriptions_ahead.
+    const upcoming = (pnl.subscriptions_due || [])
+        .map(s => ({ name: s.name, amount: money(s.amount), category: s.category, date: s.date }));
 
     return {
         currency: 'ILS',
@@ -198,6 +189,7 @@ async function buildSnapshot(req) {
         spent_forecast: pnl.projected_expenses,
         subscriptions_ahead: pnl.subscription_total,
         // Committed money still to leave this cycle that is not spent yet (in net_forecast).
+        fixed_ahead: pnl.fixed_ahead,
         installments_ahead: pnl.installments_ahead,
         loan_payments_ahead: pnl.loan_payments_ahead,
         // Charges already on record with a date still ahead in this cycle -- mostly

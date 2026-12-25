@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../context/I18nContext';
 import Icon from './ui/Icon';
+import LoadError from './ui/LoadError';
+import Sk from './ui/Skeleton';
 import Toast from './ui/Toast';
+import { errorToast } from './ui/toastTone';
 import api from '../api/client';
+import { useConfirm } from '../context/ConfirmContext';
 
 /**
  * Links a Telegram chat to this account by issuing a short-lived, single-use code that the
@@ -15,7 +19,9 @@ import api from '../api/client';
  */
 export default function TelegramLinkCard() {
   const { t } = useI18n();
+  const confirm = useConfirm();
   const [linked, setLinked] = useState(null);   // null = not loaded yet
+  const [loadFailed, setLoadFailed] = useState(false);
   const [code, setCode] = useState(null);       // { code, expires_at }
   const [remaining, setRemaining] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -29,9 +35,12 @@ export default function TelegramLinkCard() {
     return res.data;
   }, []);
 
-  useEffect(() => {
-    load().then(d => setLinked(d.telegram_linked)).catch(() => {});
+  const check = useCallback(() => {
+    load()
+      .then(d => { setLinked(d.telegram_linked); setLoadFailed(false); })
+      .catch(() => setLoadFailed(true));
   }, [load]);
+  useEffect(() => { check(); }, [check]);
 
   // Poll only while a code is live: the bot redeems it out-of-band, so there is nothing to
   // notice at any other time. Stopping when the code expires keeps an idle Settings tab
@@ -77,14 +86,14 @@ export default function TelegramLinkCard() {
       setCode(res.data);
       setCopied(false);
     } catch {
-      setToast(t('auth_err_generic'));
+      setToast(errorToast(t('auth_err_generic')));
     } finally {
       setBusy(false);
     }
   };
 
   const unlink = async () => {
-    if (!window.confirm(t('settings_tg_unlink_confirm'))) return;
+    if (!(await confirm({ title: t('confirm_tg_title'), body: t('confirm_tg_body'), confirmLabel: t('confirm_tg_btn'), danger: true }))) return;
     setBusy(true);
     try {
       await api.delete('/auth/telegram/link');
@@ -92,7 +101,7 @@ export default function TelegramLinkCard() {
       setCode(null);
       setToast(t('settings_tg_unlinked_toast'));
     } catch {
-      setToast(t('auth_err_generic'));
+      setToast(errorToast(t('auth_err_generic')));
     } finally {
       setBusy(false);
     }
@@ -111,9 +120,13 @@ export default function TelegramLinkCard() {
   return (
     <div className="card card-pad-lg" style={{ marginBottom: 20 }}>
       <h3 className="h2" style={{ marginBottom: 4 }}>{t('settings_tg')}</h3>
-      <div className="muted" style={{ fontSize: 13, marginBottom: 16 }}>{t('settings_tg_sub')}</div>
+      <div className="muted" style={{ fontSize: 'var(--fs-meta)', marginBottom: 16 }}>{t('settings_tg_sub')}</div>
 
-      <div className="between" style={{ paddingTop: 14, borderTop: '1px solid var(--line)' }}>
+      {linked === null ? (
+        loadFailed
+          ? <LoadError compact title={t('settings_tg_err_load')} onRetry={check} />
+          : <Sk height={50} />
+      ) : <div className="between" style={{ paddingTop: 14, borderTop: '1px solid var(--line)' }}>
         <div className="row">
           <span
             style={{
@@ -121,7 +134,7 @@ export default function TelegramLinkCard() {
               background: linked ? 'var(--emerald)' : 'var(--text-3)',
             }}
           />
-          <span style={{ fontSize: 14 }}>
+          <span style={{ fontSize: 'var(--fs-sm)' }}>
             {linked ? t('settings_tg_connected') : t('settings_tg_not_connected')}
           </span>
         </div>
@@ -135,11 +148,11 @@ export default function TelegramLinkCard() {
             <Icon name="link" size={14} /> {t('settings_tg_generate')}
           </button>
         )}
-      </div>
+      </div>}
 
       {!linked && code && (
         <div style={{ marginTop: 16 }}>
-          <div className="muted-2" style={{ fontSize: 12, marginBottom: 8 }}>
+          <div className="muted-2" style={{ fontSize: 'var(--fs-xs)', marginBottom: 8 }}>
             {t('settings_tg_code_intro')}
           </div>
 
@@ -154,7 +167,7 @@ export default function TelegramLinkCard() {
               className="mono"
               dir="ltr"
               style={{
-                fontSize: 16, fontWeight: 600, letterSpacing: '0.08em',
+                fontSize: 'var(--fs-md)', fontWeight: 600, letterSpacing: '0.08em',
                 color: expired ? 'var(--text-3)' : 'var(--text-0)',
                 textDecoration: expired ? 'line-through' : 'none',
                 userSelect: 'text',
@@ -168,13 +181,13 @@ export default function TelegramLinkCard() {
           </div>
 
           <div className="between" style={{ marginTop: 8 }}>
-            <span className="muted-2" style={{ fontSize: 11.5 }}>
+            <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>
               {expired
                 ? t('settings_tg_code_expired')
                 : t('settings_tg_code_expires').replace('{time}', mmss)}
             </span>
             {!expired && (
-              <span className="muted-2" style={{ fontSize: 11.5 }}>{t('settings_tg_waiting')}</span>
+              <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>{t('settings_tg_waiting')}</span>
             )}
           </div>
         </div>

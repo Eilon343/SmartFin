@@ -13,6 +13,7 @@ const { startQueueProcessor } = require('./controllers/webhookController');
 const bankSyncScheduler = require('./services/bankSyncScheduler');
 const weeklyScore = require('./services/weeklyScore');
 const spendingAlerts = require('./services/spendingAlerts');
+const exchange = require('./services/exchange');
 const { purgeExpiredArchives } = require('./controllers/cleanupController');
 
 if (!process.env.JWT_SECRET) {
@@ -77,6 +78,7 @@ app.get('/health', (_req, res) => {
 
 app.listen(PORT, () => {
     console.log(`SmartFin API listening on port ${PORT}`);
+    exchange.start();
     startQueueProcessor();
     bankSyncScheduler.start();
     weeklyScore.start();

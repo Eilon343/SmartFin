@@ -12,7 +12,7 @@ import TourDeck from './ui/TourDeck';
  * be skipped wholesale.
  */
 const PAGES = [
-  { icon: 'sparkles',    key: 'intro',  accent: 'var(--emerald)' },
+  { icon: 'wallet',      key: 'intro',  accent: 'var(--emerald)' },
   { icon: 'message-circle', key: 'log', accent: 'var(--indigo)' },
   { icon: 'landmark',    key: 'sync',   accent: 'var(--indigo)' },
   { icon: 'trending-up', key: 'plan',   accent: 'var(--amber)' },

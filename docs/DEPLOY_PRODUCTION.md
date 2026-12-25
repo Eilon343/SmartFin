@@ -218,7 +218,7 @@ docker compose up -d --build backend frontend bot
 docker compose restart frontend
 ```
 
-Platform note: Intel + Linux is the straightforward case — `node:20-alpine` +
+Platform note: Intel + Linux is the straightforward case — `node:24-alpine` +
 `apk add chromium` on `x86_64`, Docker running natively rather than in a VM. No
 architecture or emulation concerns.
 

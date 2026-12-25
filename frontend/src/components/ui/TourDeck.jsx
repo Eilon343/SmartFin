@@ -19,6 +19,10 @@ import Modal from './Modal';
 // scroll from flipping the page out from under someone who is reading.
 const SWIPE_MIN_DISTANCE = 45;
 const SWIPE_RATIO = 1.2;
+// A quick flick counts even when it is short: speed in px per ms. The small floor keeps a
+// tap with a slight slip from turning the page.
+const FLICK_MIN_SPEED = 0.11;
+const FLICK_MIN_DISTANCE = 10;
 
 export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
   const { t, lang } = useI18n();
@@ -48,7 +52,7 @@ export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
 
   const onTouchStart = (e) => {
     const p = e.touches[0];
-    touch.current = { x: p.clientX, y: p.clientY };
+    touch.current = { x: p.clientX, y: p.clientY, at: e.timeStamp };
   };
 
   const onTouchEnd = (e) => {
@@ -56,9 +60,11 @@ export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
     const p = e.changedTouches[0];
     const dx = p.clientX - touch.current.x;
     const dy = p.clientY - touch.current.y;
+    const elapsed = Math.max(1, e.timeStamp - touch.current.at);
     touch.current = null;
 
-    if (Math.abs(dx) < SWIPE_MIN_DISTANCE) return;
+    const flick = Math.abs(dx) >= FLICK_MIN_DISTANCE && Math.abs(dx) / elapsed > FLICK_MIN_SPEED;
+    if (Math.abs(dx) < SWIPE_MIN_DISTANCE && !flick) return;
     // A mostly-vertical drag is someone scrolling the body copy, not changing page.
     if (Math.abs(dx) < Math.abs(dy) * SWIPE_RATIO) return;
 
@@ -68,7 +74,7 @@ export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
   };
 
   return (
-    <Modal open={open} onClose={finish}>
+    <Modal open={open} onClose={finish} label={eyebrow}>
       <div
         className="stack"
         style={{ gap: 0, maxWidth: 440, touchAction: 'pan-y' }}
@@ -77,7 +83,7 @@ export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
       >
         {/* Skip is always reachable — a tour you cannot leave is an obstacle. */}
         <div className="between" style={{ marginBottom: 4 }}>
-          <span className="muted-2" style={{ fontSize: 11.5, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+          <span className="muted-2" style={{ fontSize: 'var(--fs-meta)' }}>
             {eyebrow}
           </span>
           <button className="btn ghost icon" onClick={finish} aria-label={t('whatsnew_skip')}>
@@ -97,49 +103,45 @@ export default function TourDeck({ open, pages, prefix, eyebrow, onFinish }) {
             <Icon name={current.icon} size={22} color={current.accent} />
           </div>
 
-          <h3 className="h2" style={{ fontSize: 19, marginBottom: 8 }}>
+          <h2 className="h2" style={{ fontSize: 'var(--fs-lg)', marginBottom: 8 }}>
             {t(`${prefix}_${current.key}_title`)}
-          </h3>
+          </h2>
 
           {/* Reserves height so the footer does not jump between pages, but only where
               there is room to spare — on a phone the copy is already several lines tall
               and a floor would just push the buttons off a short screen. */}
           <p
             className="muted whatsnew-body"
-            style={{ fontSize: 13.5, lineHeight: 1.6, margin: 0, whiteSpace: 'pre-line' }}
+            style={{ fontSize: 'var(--fs-sm)', lineHeight: 1.6, margin: 0, whiteSpace: 'pre-line' }}
           >
             {t(`${prefix}_${current.key}_body`)}
           </p>
         </div>
 
         <div className="between whatsnew-footer" style={{ marginTop: 18, gap: 12, flexWrap: 'wrap' }}>
-          <div className="row" style={{ gap: 6 }}>
+          <div className="row" style={{ gap: 0 }}>
             {pages.map((p, i) => (
               <button
                 key={p.key}
+                type="button"
+                className="tour-dot"
                 onClick={() => goTo(i)}
-                aria-label={`${i + 1}`}
+                aria-label={t('tour_page').replace('{n}', i + 1).replace('{total}', pages.length)}
                 aria-current={i === page}
-                style={{
-                  width: i === page ? 18 : 6, height: 6, borderRadius: 999, padding: 0,
-                  border: 'none', cursor: 'pointer',
-                  background: i === page ? 'var(--text-1)' : 'var(--line-2)',
-                  transition: 'width .2s, background .2s',
-                }}
-              />
+              ><span /></button>
             ))}
           </div>
 
           <div className="row whatsnew-actions" style={{ gap: 8 }}>
             {page > 0 && (
               <button className="btn" onClick={() => goTo(page - 1)}>
-                <Icon name={rtl ? 'chevron-right' : 'chevron-left'} size={14} />
+                <Icon name={rtl ? 'chevron-right' : 'chevron-left'} size={14} noFlip />
                 {t('whatsnew_back')}
               </button>
             )}
             <button className="btn primary" onClick={() => (last ? finish() : goTo(page + 1))}>
               {last ? t('whatsnew_done') : t('whatsnew_next')}
-              {!last && <Icon name={rtl ? 'chevron-left' : 'chevron-right'} size={14} />}
+              {!last && <Icon name={rtl ? 'chevron-left' : 'chevron-right'} size={14} noFlip />}
             </button>
           </div>
         </div>

@@ -1,12 +1,17 @@
 const db = require('../config/db');
 const cy = require('../services/cycle');
+const exchange = require('../services/exchange');
+const incomeCycles = require('../services/incomeCycles');
+const { loggedDate } = require('../utils/loggedDate');
 
 /**
  * `income.month` is the month a salary is TAGGED with, which is not the same thing as the
  * financial cycle it funds — a salary paid on the 5th arrives near the end of a cycle
  * anchored on the 10th. `?month=` names a cycle, exactly as it does everywhere else, and
- * cycle.incomeMonthOf translates it into the row key. Writes (addIncome/updateIncome) still
- * take a literal `income.month`: they record which salary this is, not which cycle spends it.
+ * cycle.incomeMonthOf translates it into the row key.
+ *
+ * A write says either which day the money arrived (`date`), and the cycle follows from it, or
+ * which month it is for (`month`), and that tag is kept as given.
  */
 exports.getIncome = async (req, res) => {
     const user_id = req.user.user_id;
@@ -28,7 +33,9 @@ exports.getIncome = async (req, res) => {
 
 exports.addIncome = async (req, res) => {
     const user_id = req.user.user_id;
-    const { source, amount, type, month, currency, description } = req.body;
+    const { source, amount, type, currency, description, date } = req.body;
+    if (date != null && loggedDate(date) === false) return res.status(400).json({ error: 'Invalid date' });
+    const month = date ? cy.incomeMonthOf(cy.cycleKeyOfDate(date, req.cycleSettings), req.cycleSettings) : req.body.month;
     if (!source || amount == null || isNaN(Number(amount)) || Number(amount) <= 0) {
         return res.status(400).json({ error: 'source and a valid positive amount are required' });
     }
@@ -40,9 +47,12 @@ exports.addIncome = async (req, res) => {
     }
     try {
         const [result] = await db.query(
-            'INSERT INTO income (user_id, source, amount, currency, type, month, description) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [user_id, source, Number(amount), currency || 'ILS', type || 'fixed', month, description || null]
+            'INSERT INTO income (user_id, source, amount, currency, type, month, description, created_at, counted_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [user_id, source, Number(amount), currency || 'ILS', type || 'fixed', month, description || null,
+                (date && loggedDate(date)) || cy.nowForSql(), date || null]
         );
+        if (date) await incomeCycles.refreshUser(user_id, req.cycleSettings);
+        await exchange.settle(user_id, currency);
         res.json({ income_id: result.insertId });
     } catch (err) {
         console.error('addIncome error:', err);
@@ -61,10 +71,11 @@ exports.updateIncome = async (req, res) => {
     
     try {
         const [result] = await db.query(
-            'UPDATE income SET source = ?, amount = ?, currency = ?, type = ?, month = ?, description = ? WHERE income_id = ? AND user_id = ?',
-            [source, Number(amount), currency || 'ILS', type || 'fixed', month, description || null, id, user_id]
+            'UPDATE income SET source = ?, amount = ?, currency = ?, original_amount = NULL, original_currency = NULL, type = ?, counted_on = IF(month = ?, counted_on, NULL), month = ?, description = ? WHERE income_id = ? AND user_id = ?',
+            [source, Number(amount), currency || 'ILS', type || 'fixed', month, month, description || null, id, user_id]
         );
         if (result.affectedRows === 0) return res.status(404).json({ error: 'Not found' });
+        await exchange.settle(user_id, currency);
         res.json({ success: true });
     } catch (err) {
         console.error('updateIncome error:', err);
@@ -130,15 +141,3 @@ exports.getIncomeSummary = async (req, res) => {
         res.status(500).json({ error: 'Failed to fetch income summary' });
     }
 };
-
-function getPast3Months(month) {
-    const [y, m] = month.split('-').map(Number);
-    const result = [];
-    let cy = y, cm = m;
-    for (let i = 0; i < 3; i++) {
-        cm--;
-        if (cm <= 0) { cm = 12; cy--; }
-        result.push(`${cy}-${String(cm).padStart(2, '0')}`);
-    }
-    return result;
-}

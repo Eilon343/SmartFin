@@ -4,13 +4,29 @@
     <meta charset="UTF-8" />
 
     <!-- Viewport: cover fills behind notch/home indicator -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
     <title>SmartFin</title>
-    <meta name="description" content="Personal Finance OS" />
+    <meta name="description" content="See what you spent this cycle, what is left, and where your budgets stand." />
 
     <!-- PWA theme -->
     <meta name="theme-color" content="#07090d" />
+
+    <!-- Theme, language and direction before the first paint. React sets them again, but only
+         after the bundle runs: until then a light-theme user saw the dark theme fade in, and a
+         Hebrew page started out left to right. Keep the keys and defaults in step with
+         ThemeContext and I18nContext. -->
+    <script>
+      try {
+        var t = localStorage.getItem('smartfin-theme');
+        var l = localStorage.getItem('smartfin-lang') || 'en';
+        var h = document.documentElement;
+        h.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+        h.lang = l;
+        h.dir = l === 'he' ? 'rtl' : 'ltr';
+        if (t === 'light') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#f3f1ec');
+      } catch (e) {}
+    </script>
 
     <!-- PWA: enables full-screen standalone mode (both iOS and Android Chrome) -->
     <meta name="mobile-web-app-capable" content="yes" />

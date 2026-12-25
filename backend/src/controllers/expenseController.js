@@ -2,6 +2,12 @@ const db = require('../config/db');
 const fx = require('../services/forecastMath');
 const cy = require('../services/cycle');
 const inst = require('../services/installments');
+const exchange = require('../services/exchange');
+const { payeeKey } = require('../services/recurringDetector');
+const { payerOf } = require('../services/incomeCycles');
+const { stillExpected } = require('../services/expected');
+const { matchCommitted, LATE_DAYS } = require('../services/committed');
+const { loggedDate } = require('../utils/loggedDate');
 
 /**
  * Every endpoint below scopes its numbers to one financial CYCLE, not one calendar month.
@@ -26,6 +32,14 @@ async function categoryAllowed(category_id, user_id) {
         [category_id, user_id]
     );
     return rows.length > 0;
+}
+
+/**
+ * Where "spent" ends. A row may carry a date still ahead (an installment the card already
+ * lists), and that money has not left yet. Every screen stops at today, or they disagree.
+ */
+function spentUntil(cycle) {
+    return [cycle.end, cy.addDays(cy.todayISO(), 1)].sort()[0];
 }
 
 exports.getAllExpenses = async (req, res) => {
@@ -68,7 +82,7 @@ exports.getSummary = async (req, res) => {
              WHERE e.user_id = ? AND e.created_at >= ? AND e.created_at < ? AND e.is_virtual = FALSE
              GROUP BY e.category_id
              ORDER BY total DESC`,
-            [user_id, user_id, cycle.start, cycle.end]
+            [user_id, user_id, cycle.start, spentUntil(cycle)]
         );
         const grand_total = rows.reduce((sum, r) => sum + Number(r.total), 0);
         res.json({ month, grand_total, by_category: rows });
@@ -114,7 +128,7 @@ exports.getBudgets = async (req, res) => {
                AND created_at < ?
                AND is_virtual = FALSE
              GROUP BY category_id, mo`,
-            [shift, user_id, cy.cycleStart(earliestStart, req.cycleSettings), cycle.end]
+            [shift, user_id, cy.cycleStart(earliestStart, req.cycleSettings), spentUntil(cycle)]
         );
         const spentMap = {};
         for (const r of expenseRows) {
@@ -176,7 +190,7 @@ exports.getBudgets = async (req, res) => {
                     monthly_limit: null,
                     carry_over: false,
                     carried_in: 0,
-                    spent: getSpent(c.category_id, month),
+                    spent: Math.round(getSpent(c.category_id, month) * 100) / 100,
                     effective_limit: null,
                     remaining: null,
                     pct_used: null,
@@ -187,7 +201,7 @@ exports.getBudgets = async (req, res) => {
 
         // Include null-category expenses as "Uncategorized" if any exist this month
         const uncategorizedSpent = getSpent(null, month);
-        if (uncategorizedSpent > 0) {
+        if (uncategorizedSpent !== 0) {
             result.push({
                 budget_id: null,
                 category_id: null,
@@ -230,6 +244,7 @@ exports.getSubscriptions = async (req, res) => {
     try {
         const [rows] = await db.query(
             `SELECT s.subscription_id, s.name, s.amount, s.currency,
+                    s.original_amount, s.original_currency,
                     s.day_of_month, s.active, s.paused, s.last_charged_month,
                     s.category_id, c.name AS category,
                     s.auto_detected, s.confirmed_at
@@ -267,6 +282,7 @@ exports.addSubscription = async (req, res) => {
              VALUES (?, ?, ?, ?, ?, ?)`,
             [user_id, name.trim(), Number(amount), currency, category_id || null, day]
         );
+        await exchange.settle(user_id, currency);
         res.json({ subscription_id: result.insertId });
     } catch (err) {
         console.error('addSubscription error:', err);
@@ -286,11 +302,12 @@ exports.updateSubscription = async (req, res) => {
     try {
         if (!await categoryAllowed(category_id, user_id)) return res.status(400).json({ error: 'Invalid category' });
         const [result] = await db.query(
-            `UPDATE subscriptions SET name=?, amount=?, currency=?, category_id=?, day_of_month=?
+            `UPDATE subscriptions SET name=?, amount=?, currency=?, original_amount=NULL, original_currency=NULL, category_id=?, day_of_month=?
              WHERE subscription_id=? AND user_id=?`,
             [name.trim(), Number(amount), currency || 'ILS', category_id || null, day, id, user_id]
         );
         if (result.affectedRows === 0) return res.status(404).json({ error: 'Not found' });
+        await exchange.settle(user_id, currency);
         res.json({ success: true });
     } catch (err) {
         console.error('updateSubscription error:', err);
@@ -338,11 +355,15 @@ exports.togglePauseSubscription = async (req, res) => {
 // fetches rows and shapes a response, nothing more. Read that module's header before
 // changing any of it; it records which estimators were rejected and why.
 //
-//   projected_income   = fixed_income + variable_actual + μ_income × (remaining days / D)
-//                        (floored at variable_actual — never forecast less than received)
-//   projected_expenses = fixed_sum + credibility-weighted projection of variable spend,
-//                        blending this month's pace with the user's own history by
-//                        w = d_eff / (d_eff + 10). Fixed costs are never run-rated.
+//   projected_income   = received + what is still expected (services/expected.js): a payer
+//                        that repeats monthly is expected once, and not again once received.
+//   projected_expenses = fixed_sum + charges already paid + credibility-weighted projection of
+//                        the rest of variable spend, blending this month's pace with the
+//                        user's own history by w = d_eff / (d_eff + 10). Subscriptions and
+//                        installments are taken out of both sides of the blend first: they are
+//                        counted one by one below, and projecting them too counted them twice.
+//   fixed_ahead        = fixed costs the user's cycles usually hold that have not been paid yet
+//                        in this one (rent, bills). Fixed costs are never run-rated.
 //   forecast_low/high  = ±1σ of the *unspent* part of the month, or null below 2 months
 //                        of history — never a fabricated interval.
 //   safe_to_spend      = what is left per remaining day after everything committed.
@@ -352,10 +373,9 @@ exports.togglePauseSubscription = async (req, res) => {
 //
 // subscription_total counts ONLY subscriptions not yet billed in the requested month
 // (future month → all of them; current month → billing day still ahead; past month → 0).
-// It is a forecast of money still to leave, not a record of money that left. Once the
-// billing day passes, the real charge lands in `expenses` via bank/card sync and is
-// already inside projected_expenses; counting the subscription as well subtracted the
-// same money twice. Being forward-only, it is NOT pro-rated by the MTD clamp, and it
+// It is a forecast of money still to leave, not a record of money that left. A charge is
+// "billed" when its row is in `expenses` (services/committed.js), not when its day passes: a
+// card may post it early, or days late, and either way it has to be counted exactly once. Being forward-only, it is NOT pro-rated by the MTD clamp, and it
 // belongs to forecasted_net_pnl alone — current_net_pnl is actuals only.
 //
 // installments_ahead and loan_payments_ahead follow exactly the same rule (migration 016):
@@ -387,10 +407,9 @@ exports.getPnL = async (req, res) => {
         ? Math.max(1, Math.min(daysInCycle, Math.floor(asOfRaw)))
         : null;
     const isMTD = asOfDay != null;
-    // Income and subscriptions have no per-day granularity in their tables, so they are
-    // pro-rated by (asOfDay / daysInCycle) for fair MTD comparison. Savings transfers use
-    // created_at, so they are SQL-clamped instead.
-    const proRate = isMTD ? asOfDay / daysInCycle : 1;
+    // Income is clamped by the day it arrived, like everything else. Pro-rating it instead
+    // compared a whole salary in this cycle with a third of one in the last, and two identical
+    // cycles came out thousands of shekels apart.
     // One window end for every expense query: the clamp is a shorter window, not a
     // different query, which is what collapsed the old MTD/full SQL pairs into one each.
     //
@@ -420,6 +439,12 @@ exports.getPnL = async (req, res) => {
         // user's salary_day rather than read off the row. See cycle.incomeMonthOf.
         const incomeMonth = cycle.income_month;
         const lookbackIncomeMonths = lookback.map(k => cy.incomeMonthOf(k, settings));
+        // The day a payment counts by. One filed by month alone is taken to arrive when it was
+        // logged, or on the user's salary day if that was in another cycle.
+        const incomeDaySql = `COALESCE(counted_on,
+            CASE WHEN created_at >= ? AND created_at < ? THEN DATE(created_at) END, ?)`;
+        const salaryDate = cy.chargeDateInCycle(cycle, cycle.salary_day);
+        const incomeArgs = [user_id, incomeMonth, cycle.start, cycle.end, salaryDate, isMTD ? windowEnd : '9999-12-31'];
 
         // Expenses have a real `created_at` timestamp, so we clamp them via SQL rather than pro-rating.
         // Split into fixed vs variable buckets via categories.is_fixed for smart forecasting.
@@ -429,7 +454,8 @@ exports.getPnL = async (req, res) => {
         const expensesSql =
             `SELECT COALESCE(c.is_fixed, FALSE) AS is_fixed,
                     COALESCE(SUM(CASE WHEN e.created_at < ? THEN e.amount END), 0) AS total,
-                    COALESCE(SUM(CASE WHEN e.created_at >= ? THEN e.amount END), 0) AS ahead
+                    COALESCE(SUM(CASE WHEN e.created_at >= ? THEN e.amount END), 0) AS ahead,
+                    SUM(e.amount = 0 AND e.original_amount <> 0) AS unconverted
              FROM expenses e LEFT JOIN categories c ON e.category_id = c.category_id
              WHERE e.user_id = ? AND e.created_at >= ? AND e.created_at < ? AND e.is_virtual = FALSE
              GROUP BY COALESCE(c.is_fixed, FALSE)`;
@@ -448,7 +474,10 @@ exports.getPnL = async (req, res) => {
             // is the END of the cycle, not the start, so a numeric day comparison ranks the
             // charges in the wrong order. The rows are resolved to real dates in JS below.
             db.query(
-                `SELECT subscription_id, amount, day_of_month FROM subscriptions
+                `SELECT subscription_id, name, match_key, category_id, amount, day_of_month,
+                        DATE_FORMAT(created_at, '%Y-%m-%d') AS added_on,
+                        (SELECT c.name FROM categories c WHERE c.category_id = subscriptions.category_id) AS category
+                 FROM subscriptions
                  WHERE user_id = ? AND active = TRUE AND paused = FALSE
                    AND created_at < ?`,
                 [user_id, cycle.end]
@@ -460,33 +489,36 @@ exports.getPnL = async (req, res) => {
                 [user_id, cycle.start, windowEnd]
             ),
             db.query(
-                "SELECT COALESCE(SUM(amount), 0) AS total FROM income WHERE user_id = ? AND type = 'fixed' AND month = ?",
-                [user_id, incomeMonth]
+                `SELECT COALESCE(SUM(amount), 0) AS total, SUM(amount = 0 AND original_amount <> 0) AS unconverted
+                 FROM income WHERE user_id = ? AND type = 'fixed' AND month = ? AND ${incomeDaySql} < ?`,
+                incomeArgs
             ),
             db.query(
-                "SELECT COALESCE(SUM(amount), 0) AS total FROM income WHERE user_id = ? AND type = 'variable' AND month = ?",
-                [user_id, incomeMonth]
+                `SELECT COALESCE(SUM(amount), 0) AS total, SUM(amount = 0 AND original_amount <> 0) AS unconverted
+                 FROM income WHERE user_id = ? AND type = 'variable' AND month = ? AND ${incomeDaySql} < ?`,
+                incomeArgs
             ),
-            // Per-month rows, not a pre-averaged total: the decay weighting and the
-            // standard deviation behind the forecast range both need the individual months.
+            // Every payment of the past cycles and this one, with who paid it: what is still
+            // expected depends on which payers repeat and which of them have already paid.
             db.query(
-                `SELECT month, COALESCE(SUM(amount), 0) AS total FROM income
-                 WHERE user_id = ? AND type = 'variable' AND month IN (${lookbackIncomeMonths.map(() => '?').join(', ')})
-                 GROUP BY month`,
-                [user_id, ...lookbackIncomeMonths]
+                `SELECT month, type, source, description, amount AS total,
+                        DATE_FORMAT(counted_on, '%Y-%m-%d') AS counted_on, DATE_FORMAT(created_at, '%Y-%m-%d') AS on_date
+                 FROM income
+                 WHERE user_id = ? AND month IN (${[incomeMonth, ...lookbackIncomeMonths].map(() => '?').join(', ')})`,
+                [user_id, incomeMonth, ...lookbackIncomeMonths]
             ),
-            // Historical VARIABLE spend per month — the prior the credibility weighting
-            // blends toward. Same fixed/variable split and is_virtual exclusion as the
-            // current-month query above, or the prior would not be comparable to S_d.
+            // Every expense of the past cycles and this one, fixed and variable. The same
+            // is_virtual exclusion and fixed/variable split as the current-month query above,
+            // or the prior would not be comparable to S_d.
             db.query(
                 `SELECT DATE_FORMAT(DATE_SUB(e.created_at, INTERVAL ? DAY), '%Y-%m') AS month,
-                        COALESCE(SUM(e.amount), 0) AS total
+                        e.amount AS total, COALESCE(c.is_fixed, FALSE) AS is_fixed, c.name AS category,
+                        e.category_id, e.description, DATE_FORMAT(e.created_at, '%Y-%m-%d') AS on_date
                  FROM expenses e LEFT JOIN categories c ON e.category_id = c.category_id
-                 WHERE e.user_id = ? AND e.is_virtual = FALSE AND COALESCE(c.is_fixed, FALSE) = FALSE
+                 WHERE e.user_id = ? AND e.is_virtual = FALSE
                    AND e.created_at >= ?
-                   AND e.created_at < ?
-                 GROUP BY month`,
-                [shift, user_id, lookbackStart, cycle.start]
+                   AND e.created_at < ?`,
+                [shift, user_id, lookbackStart, queryEnd]
             ),
             // Day-of-week spending shape over the same window. DAYOFWEEK() is 1=Sunday..7,
             // shifted to JS getDay() order (0=Sunday) on the way out.
@@ -499,15 +531,16 @@ exports.getPnL = async (req, res) => {
                  GROUP BY dow`,
                 [user_id, lookbackStart, cycle.start]
             ),
-            // Card installment plans: future payments are projected from these.
+            // Card installment plans: future payments are projected from these. Finished ones
+            // too, because their past payments are in the history and will not repeat.
             db.query(
-                `SELECT monthly_amount, total_payments, last_number, last_payment_date
-                 FROM installment_plans WHERE user_id = ? AND last_number < total_payments`,
+                `SELECT merchant, monthly_amount, total_payments, last_number, last_payment_date
+                 FROM installment_plans WHERE user_id = ?`,
                 [user_id]
             ),
             // Active loans with a known payment day.
             db.query(
-                `SELECT monthly_payment, payment_day, next_payment_date FROM loans
+                `SELECT monthly_payment, payment_day, next_payment_date, match_key FROM loans
                  WHERE user_id = ? AND active = TRUE AND monthly_payment > 0
                    AND (remaining_payments IS NULL OR remaining_payments > 0)`,
                 [user_id]
@@ -523,6 +556,22 @@ exports.getPnL = async (req, res) => {
             scheduled_ahead += Number(r.ahead) || 0;
         }
         const total_expenses = fixed_sum + variable_sum;
+
+        // Which of the rows paid a subscription, a loan or an installment.
+        const currentCycle = cy.currentCycleKey(settings);
+        const isCurrentCycle = month === currentCycle;
+        const spendRows = (expPastRows || []).map(r => ({
+            cycle: r.month,
+            amount: Number(r.total),
+            is_fixed: Number(r.is_fixed) === 1,
+            category: r.category || null,
+            category_id: r.category_id ?? null,
+            description: r.description || '',
+            date: r.on_date || `${r.month}-01`,
+        }));
+        const { committed, paid, isAhead } = matchCommitted(spendRows, {
+            subscriptions: subRows || [], loans: loanRows || [], plans: planRows || [],
+        });
         // Subscriptions still ahead of us, resolved to real dates inside this cycle. A
         // billing day is placed on whichever side of the anchor it belongs to, so with an
         // anchor of 10 a subscription billed on the 3rd is near the cycle's END and stays
@@ -532,9 +581,23 @@ exports.getPnL = async (req, res) => {
         // Not pro-rated by the MTD clamp: this is already only the charges still ahead,
         // not a whole-cycle figure being narrowed to a partial window.
         const todayISO = cy.todayISO();
-        const subscription_total = (subRows || [])
-            .filter(s => cy.chargeDateInCycle(cycle, s.day_of_month) > todayISO)
-            .reduce((sum, s) => sum + Number(s.amount), 0);
+        // Outside the current cycle there is nothing to wait for: only the date decides.
+        const stillDue = (charge, due) => (isCurrentCycle ? isAhead(charge, due, todayISO) : due > todayISO);
+        const subscriptions_due = (subRows || [])
+            .map(s => ({ sub: s, date: cy.chargeDateInCycle(cycle, s.day_of_month) }))
+            .filter(({ sub, date }) => stillDue(sub, date))
+            .map(({ sub, date }) => ({ name: sub.name, amount: Number(sub.amount), category: sub.category ?? null, date }))
+            .sort((a, b) => a.date.localeCompare(b.date));
+        const subscription_total = subscriptions_due.reduce((sum, s) => sum + s.amount, 0);
+        // Subscriptions whose day has passed with nothing in the books to show for it: charged to
+        // a card that is not connected, cancelled, or charged under a name that was not
+        // recognised. No figure can include them, so the app asks.
+        const missing_charges = !isCurrentCycle ? [] : (subRows || [])
+            .map(s => ({ sub: s, due: cy.chargeDateInCycle(cycle, s.day_of_month) }))
+            .filter(({ sub, due }) => cy.daysBetween(due, todayISO) > LATE_DAYS && !paid(sub, due)
+                // Added after its day: this month's charge was before the app knew of it.
+                && !(sub.added_on > due))
+            .map(({ sub, due }) => ({ name: sub.name, amount: Number(sub.amount), due }));
         // Committed money still to leave this cycle that is not in `expenses` yet.
         // A past cycle has none: every date in it is already behind us.
         // DATE columns come back as local-midnight Dates; read them with local getters.
@@ -544,33 +607,55 @@ exports.getPnL = async (req, res) => {
         const installments_ahead = inst.installmentsAhead(
             (planRows || []).map(r => ({ ...r, last_payment_date: isoOf(r.last_payment_date) }))
                 .filter(r => r.last_payment_date),
-            todayISO > cycle.start ? cy.addDays(todayISO, 1) : cycle.start,
+            // A plan's payments are the ones NOT imported yet, so one whose day has just passed
+            // is late rather than paid, and is still waited for.
+            [cycle.start, cy.addDays(todayISO, isCurrentCycle ? -LATE_DAYS : 1)].sort().pop(),
             cycle.end
         );
         const loan_payments_ahead = (loanRows || [])
             .map(l => {
                 const day = l.payment_day || (l.next_payment_date ? Number(isoOf(l.next_payment_date).slice(8, 10)) : null);
-                return day ? { amount: Number(l.monthly_payment), date: cy.chargeDateInCycle(cycle, day) } : null;
+                return day ? { loan: l, amount: Number(l.monthly_payment), date: cy.chargeDateInCycle(cycle, day) } : null;
             })
-            .filter(l => l && l.date > todayISO)
+            .filter(l => l && stillDue(l.loan, l.date))
             .reduce((sum, l) => sum + l.amount, 0);
-        const commitments_ahead = subscription_total + installments_ahead + loan_payments_ahead + scheduled_ahead;
         const savings_allocation = Number(savRows[0].total);
-        const fixed_income = Number(fixedRows[0].total) * proRate;
-        const variable_actual = Number(varActualRows[0].total) * proRate;
+        const fixed_income = Number(fixedRows[0].total);
+        const variable_actual = Number(varActualRows[0].total);
+        // Rows in a currency with no known rate. They count as 0 until they are resolved, so
+        // the totals above are short by them and the app has to say so.
+        const unconverted = [...expRows, fixedRows[0], varActualRows[0]].reduce((n, r) => n + (Number(r.unconverted) || 0), 0);
 
         // Decayed means over the lookback. `months_with_data` is the row count, so a user
         // with two months of history is divided by two, never by LOOKBACK_MONTHS.
         // Income rows come back keyed by `income.month`; the decay ages them by distance
         // from the anchor CYCLE, so they are mapped back before being weighed.
-        const incomeHistory = (varPastRows || []).map(r => ({
-            month: cy.cycleKeyOfIncomeMonth(r.month, settings),
-            total: Number(r.total),
-        }));
-        const expenseHistory = (expPastRows || []).map(r => ({ month: r.month, total: Number(r.total) }));
+        const perCycle = (rows) => {
+            const totals = new Map();
+            for (const r of rows) if (r.cycle < month) totals.set(r.cycle, (totals.get(r.cycle) || 0) + r.amount);
+            return [...totals].map(([key, total]) => ({ month: key, total })).sort((a, b) => a.month.localeCompare(b.month));
+        };
+        const dayInCycle = (key, date) => Math.max(1, cy.dayIndexIn(cy.resolveCycle(key, settings), date));
+        const incomeRows = (varPastRows || []).map(r => {
+            const key = cy.cycleKeyOfIncomeMonth(r.month, settings);
+            const c = cy.resolveCycle(key, settings);
+            // The same rule as incomeDaySql.
+            const logged = r.on_date >= c.start && r.on_date < c.end ? r.on_date : null;
+            const date = r.counted_on || logged || cy.chargeDateInCycle(c, c.salary_day);
+            return {
+                cycle: key,
+                variable: r.type !== 'fixed',
+                key: payerOf(r),
+                amount: Number(r.total),
+                day: dayInCycle(key, date),
+            };
+        });
+        const incomeHistory = perCycle(incomeRows.filter(r => r.variable));
+        const variableRows = spendRows.filter(r => !r.is_fixed);
+        const expenseHistory = perCycle(variableRows);
         const incomeMonths = incomeHistory.length;
         const expenseMonths = expenseHistory.length;
-        const variable_avg = fx.decayedMean(incomeHistory, month) * proRate;
+        const variable_avg = fx.decayedMean(incomeHistory, month);
         const variable_expense_avg = fx.decayedMean(expenseHistory, month);
 
         // Day-of-week shape. dayCounts must come from the same window the totals did, or
@@ -597,7 +682,6 @@ exports.getPnL = async (req, res) => {
         // no minimum-day guard and no special case for zero spend: with S_d = 0 it simply
         // returns the historical expectation, which is the right answer on the 1st.
         // For MTD requests (prev-month comparison anchor), keep projection = actual.
-        const currentCycle = cy.currentCycleKey(settings);
         // A future cycle is day 0 — nothing has happened yet, so the whole cycle is still
         // ahead and both estimators fall through to the historical expectation on their
         // own. A past cycle is fully elapsed and its "projection" is simply its actuals.
@@ -605,37 +689,55 @@ exports.getPnL = async (req, res) => {
         const isLiveCycle = !isMTD && month >= currentCycle;
         const dayIndex = isFutureCycle
             ? 0
-            : (month === currentCycle ? Math.max(1, cy.dayIndexIn(cycle, new Date())) : daysInCycle);
+            : (isCurrentCycle ? Math.max(1, cy.dayIndexIn(cycle, todayISO)) : daysInCycle);
         const remaining_share = isLiveCycle
             ? 1 - fx.elapsedShare(dayIndex, cycle.start, daysInCycle, dow_weights)
             : 0;
 
         let projected_expenses = total_expenses;
         let projected_variable = variable_sum;
+        let fixed_ahead = 0;
         if (isLiveCycle) {
-            projected_variable = fx.projectVariableExpenses({
-                spentToDate: variable_sum,
+            // Charges counted one by one are not a pace. Their cycles still count as history,
+            // so a cycle that held nothing else weighs in as zero.
+            const flexHistory = expenseHistory.map(h => ({
+                month: h.month,
+                total: h.total - variableRows.reduce((s, r) => s + (r.cycle === h.month && committed.has(r) ? r.amount : 0), 0),
+            }));
+            const paidCharges = variableRows
+                .filter(r => r.cycle === month && r.date <= todayISO && committed.has(r))
+                .reduce((s, r) => s + r.amount, 0);
+            projected_variable = paidCharges + fx.projectVariableExpenses({
+                spentToDate: variable_sum - paidCharges,
                 dayIndex,
                 days: daysInCycle,
-                historicalMean: variable_expense_avg,
+                historicalMean: fx.decayedMean(flexHistory, month),
                 monthsWithData: expenseMonths,
                 startDate: cycle.start,
                 weights: dow_weights,
             });
             projected_expenses = fixed_sum + projected_variable;
-        }
 
-        const projected_variable_income = isLiveCycle
-            ? fx.projectVariableIncome({
-                receivedToDate: variable_actual,
-                dayIndex,
-                days: daysInCycle,
-                historicalMean: variable_avg,
-                startDate: cycle.start,
-                weights: dow_weights,
+            // Rent and bills not paid yet. Without them the forecast, and the daily allowance
+            // with it, spent the rent until the day it left. Money received into a fixed
+            // category (a loan paid out) says nothing about what it costs.
+            fixed_ahead = stillExpected(
+                spendRows.filter(r => r.is_fixed && r.amount > 0 && !committed.has(r)).map(r => ({
+                    cycle: r.cycle,
+                    key: payeeKey(r.description) && `${r.category}|${payeeKey(r.description)}`,
+                    amount: r.amount,
+                    day: dayInCycle(r.cycle, r.date),
+                })),
+                { month, dayIndex, remainingShare: (daysInCycle - dayIndex) / daysInCycle, spread: 3 }
+            );
+        }
+        const commitments_ahead = subscription_total + installments_ahead + loan_payments_ahead + scheduled_ahead + fixed_ahead;
+
+        const projected_income = isLiveCycle
+            ? actual_income + stillExpected(incomeRows, {
+                month, dayIndex, remainingShare: (daysInCycle - dayIndex) / daysInCycle,
             })
-            : variable_actual;
-        const projected_income = isMTD ? actual_income : fixed_income + projected_variable_income;
+            : actual_income;
         // The forecast is the only place subscription_total belongs — in both branches,
         // so "money still to come out" is never silently dropped by the MTD clamp.
         const forecasted_net_pnl = isMTD
@@ -652,9 +754,8 @@ exports.getPnL = async (req, res) => {
             })
             : { low: null, high: null, sigma: null };
 
-        // What is left per remaining day once everything already committed is off the top.
-        // fixed_remaining is 0: fixed costs are flat monthly charges that have already
-        // landed by the time they matter, and they are inside total_expenses via fixed_sum.
+        // What is left per remaining day once everything already committed is off the top,
+        // fixed costs still to be paid included.
         const safe = isLiveCycle
             ? fx.safeToSpendPerDay({
                 projectedIncome: projected_income,
@@ -697,6 +798,8 @@ exports.getPnL = async (req, res) => {
             // Expense rows already imported with a date still ahead in this cycle.
             scheduled_ahead: Math.round(scheduled_ahead * 100) / 100,
             loan_payments_ahead: Math.round(loan_payments_ahead * 100) / 100,
+            // Rent, bills and other fixed costs this cycle usually holds and has not paid yet.
+            fixed_ahead: Math.round(fixed_ahead * 100) / 100,
             commitments_ahead: Math.round(commitments_ahead * 100) / 100,
             savings_allocation: Math.round(savings_allocation * 100) / 100,
             current_net_pnl: Math.round(current_net_pnl * 100) / 100,
@@ -709,6 +812,9 @@ exports.getPnL = async (req, res) => {
             safe_to_spend_headroom: fx.money(safe.headroom),
             days_left: safe.days_left,
             history_months: Math.max(incomeMonths, expenseMonths),
+            unconverted_count: unconverted,
+            missing_charges,
+            subscriptions_due,
         });
     } catch (err) {
         console.error('getPnL error:', err);
@@ -737,16 +843,23 @@ exports.upsertBudget = async (req, res) => {
     }
 };
 
+exports.loggedDate = loggedDate;
+
 exports.addExpense = async (req, res) => {
     const user_id = req.user.user_id;
     const { amount, currency = 'ILS', description, category_id } = req.body;
     if (amount == null || isNaN(Number(amount)) || Number(amount) <= 0) return res.status(400).json({ error: 'Valid amount required' });
+    const date = loggedDate(req.body.date);
+    if (date === false) return res.status(400).json({ error: 'Invalid date' });
     try {
         if (!await categoryAllowed(category_id, user_id)) return res.status(400).json({ error: 'Invalid category' });
+        // Today keeps the real timestamp. A past day is stored as that date, the same form
+        // the bank import writes (bankDateOf), so both land in the same cycle and day.
         const [result] = await db.query(
-            'INSERT INTO expenses (user_id, amount, currency, description, category_id, source) VALUES (?, ?, ?, ?, ?, ?)',
-            [user_id, Number(amount), currency, description?.trim() || null, category_id || null, 'web']
+            'INSERT INTO expenses (user_id, amount, currency, description, category_id, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [user_id, Number(amount), currency, description?.trim() || null, category_id || null, 'web', date || cy.nowForSql()]
         );
+        await exchange.settle(user_id, currency);
         res.json({ expense_id: result.insertId });
     } catch (err) {
         console.error('addExpense error:', err);
@@ -759,17 +872,31 @@ exports.updateExpense = async (req, res) => {
     const { id } = req.params;
     const { amount, currency = 'ILS', description, category_id, source } = req.body;
 
-    if (amount == null || isNaN(Number(amount)) || Number(amount) <= 0) {
+    // A refund is a negative row, and has to be editable like any other: refusing it left a
+    // refund stuck in whatever category it was given.
+    if (amount == null || isNaN(Number(amount)) || Number(amount) === 0) {
         return res.status(400).json({ error: 'Valid amount required' });
+    }
+
+    // The day is changed only when the client sends one, with the same rules as logging:
+    // a past day is stored as that date, today as the current time.
+    let dateSql = '';
+    const dateArgs = [];
+    if (req.body.date !== undefined) {
+        const date = loggedDate(req.body.date);
+        if (date === false) return res.status(400).json({ error: 'Invalid date' });
+        dateSql = ', created_at = ?';
+        dateArgs.push(date || cy.nowForSql());
     }
 
     try {
         if (!await categoryAllowed(category_id, user_id)) return res.status(400).json({ error: 'Invalid category' });
-        const [result] = await db.query(
-            'UPDATE expenses SET amount = ?, currency = ?, description = ?, category_id = ?, source = ? WHERE expense_id = ? AND user_id = ?',
-            [Number(amount), currency, description?.trim() || null, category_id || null, source || 'web', id, user_id]
-        );
-        if (result.affectedRows === 0) return res.status(404).json({ error: 'Not found' });
+        const found = await withGoal(user_id, id, (conn) => conn.query(
+            `UPDATE expenses SET amount = ?, currency = ?, original_amount = NULL, original_currency = NULL, description = ?, category_id = ?, source = ?${dateSql} WHERE expense_id = ? AND user_id = ?`,
+            [Number(amount), currency, description?.trim() || null, category_id || null, source || 'web', ...dateArgs, id, user_id]
+        ), Number(amount));
+        if (!found) return res.status(404).json({ error: 'Not found' });
+        await exchange.settle(user_id, currency);
         res.json({ success: true });
     } catch (err) {
         console.error('updateExpense error:', err);
@@ -777,15 +904,49 @@ exports.updateExpense = async (req, res) => {
     }
 };
 
+/**
+ * Changes an expense row and, when it is a deposit to a savings goal, the goal with it. The row
+ * is the only record of the deposit, so deleting it alone left the goal holding money that had
+ * been taken back. Returns false when the row is not the user's.
+ */
+async function withGoal(user_id, id, write, amountAfter) {
+    const conn = await db.getConnection();
+    try {
+        await conn.beginTransaction();
+        const [[row] = []] = await conn.query(
+            'SELECT amount, goal_id, is_virtual FROM expenses WHERE expense_id = ? AND user_id = ? FOR UPDATE',
+            [id, user_id]
+        );
+        if (!row) {
+            await conn.rollback();
+            return false;
+        }
+        await write(conn);
+        if (row.goal_id && Number(row.is_virtual)) {
+            await conn.query(
+                'UPDATE savings_goals SET saved_amount = GREATEST(0, saved_amount + ?) WHERE goal_id = ? AND user_id = ?',
+                [amountAfter - Number(row.amount), row.goal_id, user_id]
+            );
+        }
+        await conn.commit();
+        return true;
+    } catch (err) {
+        await conn.rollback();
+        throw err;
+    } finally {
+        conn.release();
+    }
+}
+
 exports.deleteExpense = async (req, res) => {
     const user_id = req.user.user_id;
     const { id } = req.params;
     try {
-        const [result] = await db.query(
+        const found = await withGoal(user_id, id, (conn) => conn.query(
             'DELETE FROM expenses WHERE expense_id = ? AND user_id = ?',
             [id, user_id]
-        );
-        if (result.affectedRows === 0) return res.status(404).json({ error: 'Not found' });
+        ), 0);
+        if (!found) return res.status(404).json({ error: 'Not found' });
         res.json({ success: true });
     } catch (err) {
         console.error('deleteExpense error:', err);

@@ -1,17 +1,12 @@
-import { useEffect } from 'react';
+import DialogSurface from './DialogSurface';
+import { ENTER, EXIT, NONE } from '../../lib/motion';
 
-export default function Modal({ open, onClose, children }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-  if (!open) return null;
-  return (
-    <>
-      <div className="scrim" onClick={onClose} />
-      <div className="modal" role="dialog" aria-modal="true">{children}</div>
-    </>
-  );
+const motion = {
+  hidden: { opacity: 0, scale: 0.96, y: 10 },
+  shown: { opacity: 1, scale: 1, y: 0, transition: ENTER },
+  gone: (instant) => ({ opacity: 0, scale: 0.97, transition: instant ? NONE : EXIT }),
+};
+
+export default function Modal(props) {
+  return <DialogSurface {...props} className="modal" motion={motion} />;
 }

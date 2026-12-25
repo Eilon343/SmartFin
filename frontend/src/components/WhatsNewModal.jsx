@@ -20,7 +20,7 @@ const PAGES = [
   // Separating them lets the first page set the expectation calmly — this is normal,
   // nothing is lost — before the second shows it is already handled.
   { icon: 'copy',         key: 'dupeswhy',  accent: 'var(--amber)' },
-  { icon: 'sparkles',     key: 'dupesfix',  accent: 'var(--emerald)' },
+  { icon: 'check-circle-2', key: 'dupesfix',  accent: 'var(--emerald)' },
 ];
 
 export default function WhatsNewModal({ open, onClose }) {

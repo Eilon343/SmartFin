@@ -1,7 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import '@fontsource-variable/inter';
+import '@fontsource-variable/jetbrains-mono';
+import '@fontsource-variable/noto-sans-hebrew';
 import './index.css'
 import App from './App.jsx'
+import { loadLanguage, savedLanguage } from './i18n'
 import { registerSW } from 'virtual:pwa-register'
 // Side-effect import: must attach its listener before `beforeinstallprompt` fires.
 import './lib/installPrompt'
@@ -93,8 +97,11 @@ registerSW({
   },
 });
 
-createRoot(document.getElementById('root')).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+// Never rejects: without its words the app opens in English.
+loadLanguage(savedLanguage()).then(() => {
+  createRoot(document.getElementById('root')).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  )
+})
