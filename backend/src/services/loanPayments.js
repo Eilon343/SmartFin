@@ -16,14 +16,42 @@
  * is plausibly that loan's payment (within 15% or ₪5). A loan with no monthly payment
  * entered accepts any payment under its label, but only when it is the sole loan there.
  */
+const cy = require('./cycle');
+const { isoDate } = require('./loanSchedule');
 const { payeeKey } = require('./recurringDetector');
 
+const EARLY_DAYS = 15; // how far before its date a first payment can still be that payment
 const REL_TOLERANCE = 0.15;
 const ABS_TOLERANCE = 5;
 const round2 = (n) => Math.round(n * 100) / 100;
 
 function plausible(amount, monthly) {
     return Math.abs(amount - monthly) <= Math.max(ABS_TOLERANCE, REL_TOLERANCE * monthly);
+}
+
+// Words that name no one in particular.
+const COMMON_WORDS = new Set(['הלוואה', 'הלואה', 'הלוואת', 'פרעון', 'פירעון', 'החזר', 'בנק', 'חברה', 'חברת', 'בעמ', 'קרן', 'קרנות', 'רכב', 'LOAN', 'BANK', 'LTD', 'THE']);
+const wordsOf = (text) => payeeKey(text).split(' ').filter((w) => w.length >= 3 && !COMMON_WORDS.has(w));
+
+/** Whether a debit names the lender: "מגדל ביטוח" for a loan from "מגדל מקפת קרנות". */
+function namesLender(lender, description) {
+    const words = new Set(wordsOf(lender));
+    return wordsOf(description).some((w) => words.has(w));
+}
+
+/**
+ * Payees that took a payment of this size before the loan's first one was due: another loan, or
+ * something else altogether. Without a first date there is no telling. Pure.
+ * @param {Array<{description, amount, date}>} rows
+ * @returns {Set<string>} payee keys
+ */
+function olderPayees(loan, rows) {
+    // A shaped loan carries both, and there next_payment_date has already moved on.
+    const first = isoDate(loan.first_payment_date !== undefined ? loan.first_payment_date : loan.next_payment_date);
+    if (!first) return new Set();
+    return new Set(rows
+        .filter((r) => cy.daysBetween(r.date, first) > EARLY_DAYS && plausible(Number(r.amount), Number(loan.monthly_payment)))
+        .map((r) => payeeKey(r.description)));
 }
 
 /**
@@ -75,4 +103,4 @@ function applyPayment({ outstanding_balance, remaining_payments, interest_rate }
     };
 }
 
-module.exports = { matchRepayments, applyPayment, plausible };
+module.exports = { matchRepayments, applyPayment, plausible, namesLender, olderPayees };

@@ -2,6 +2,8 @@ const db = require('../config/db');
 const cy = require('../services/cycle');
 const exchange = require('../services/exchange');
 const incomeCycles = require('../services/incomeCycles');
+const loans = require('./loansController');
+const { moveToLoans } = require('../services/loanPayout');
 const { loggedDate } = require('../utils/loggedDate');
 
 /**
@@ -93,6 +95,96 @@ exports.deleteIncome = async (req, res) => {
     } catch (err) {
         console.error('deleteIncome error:', err);
         res.status(500).json({ error: 'Failed to delete income' });
+    }
+};
+
+/** Runs `work(conn, row)` on one of the user's income rows, in a transaction. False = not theirs. */
+async function withIncome(user_id, id, work) {
+    const conn = await db.getConnection();
+    try {
+        await conn.beginTransaction();
+        const [[row] = []] = await conn.query('SELECT * FROM income WHERE income_id = ? AND user_id = ? FOR UPDATE', [id, user_id]);
+        if (!row) {
+            await conn.rollback();
+            return false;
+        }
+        const result = await work(conn, row);
+        await conn.commit();
+        return result || true;
+    } catch (err) {
+        await conn.rollback();
+        throw err;
+    } finally {
+        conn.release();
+    }
+}
+
+/** The user says an unusual payment really is income. */
+exports.confirmIncome = async (req, res) => {
+    try {
+        const found = await withIncome(req.user.user_id, req.params.id, (conn, row) =>
+            conn.query('UPDATE income SET confirmed = TRUE WHERE income_id = ?', [row.income_id]).then(() => true));
+        if (!found) return res.status(404).json({ error: 'Not found' });
+        res.json({ success: true });
+    } catch (err) {
+        console.error('confirmIncome error:', err);
+        res.status(500).json({ error: 'Failed to update income' });
+    }
+};
+
+/**
+ * The payment was a loan: it leaves income, offsets spending, and is owed. The body holds the
+ * loan's details, all optional, or `loan_id` for one the user has already entered.
+ */
+exports.markAsLoan = async (req, res) => {
+    const user_id = req.user.user_id;
+    const { loan_id, ...body } = req.body || {};
+    // Checked on their own first; what is missing is filled in from the payment itself.
+    const { errors } = loans.validateLoan(body, { partial: true });
+    if (errors.length) return res.status(400).json({ error: errors.join('; ') });
+    try {
+        const done = await withIncome(user_id, req.params.id, async (conn, row) => {
+            let id = null;
+            if (loan_id) {
+                const [[own] = []] = await conn.query('SELECT loan_id FROM loans WHERE loan_id = ? AND user_id = ? AND active = TRUE', [loan_id, user_id]);
+                if (!own) return { missing: true };
+                id = own.loan_id;
+            } else {
+                const { values } = loans.validateLoan({
+                    ...body,
+                    lender: body.lender || row.description || row.source,
+                    original_amount: body.original_amount ?? Number(row.amount),
+                    outstanding_balance: body.outstanding_balance ?? Number(row.amount),
+                    monthly_payment: body.monthly_payment ?? 0,
+                });
+                id = await loans.insertLoan(conn, user_id, values);
+            }
+            return { loan_id: id, expense_id: await moveToLoans(conn, row) };
+        });
+        if (!done) return res.status(404).json({ error: 'Not found' });
+        if (done.missing) return res.status(404).json({ error: 'Loan not found' });
+        res.json(done);
+    } catch (err) {
+        console.error('markAsLoan error:', err);
+        res.status(500).json({ error: 'Failed to record the loan' });
+    }
+};
+
+/**
+ * The payment was the user's own money coming back from savings. It leaves income; the bank's
+ * row stays, marked, so it is listed with what the totals leave out and is not imported again.
+ */
+exports.markAsWithdrawal = async (req, res) => {
+    try {
+        const found = await withIncome(req.user.user_id, req.params.id, async (conn, row) => {
+            await conn.query("UPDATE bank_transactions_raw SET income_id = NULL, skip_reason = 'savings_withdrawal' WHERE income_id = ?", [row.income_id]);
+            await conn.query('DELETE FROM income WHERE income_id = ?', [row.income_id]);
+        });
+        if (!found) return res.status(404).json({ error: 'Not found' });
+        res.json({ success: true });
+    } catch (err) {
+        console.error('markAsWithdrawal error:', err);
+        res.status(500).json({ error: 'Failed to update income' });
     }
 };
 

@@ -37,7 +37,7 @@ exports.getDataHealth = async (req, res) => {
             db.query(
                 `SELECT id, DATE_FORMAT(txn_date, '%Y-%m-%d') AS date, description, charged_amount, skip_reason
                  FROM bank_transactions_raw
-                 WHERE user_id = ? AND import_status = 'skipped' AND txn_date >= ?
+                 WHERE user_id = ? AND (import_status = 'skipped' OR skip_reason = 'savings_withdrawal') AND txn_date >= ?
                  ORDER BY txn_date DESC, id DESC LIMIT ${LEFT_OUT_LIMIT}`,
                 [user_id, cy.addDays(cy.todayISO(), -LEFT_OUT_DAYS)]
             ),

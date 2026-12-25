@@ -46,6 +46,13 @@ function SourceBadge({ e }) {
   return <span className="vr src-manual">{label}</span>;
 }
 
+// A loan received sits among the expenses with a minus: it offsets what it paid for.
+function OnceBadge({ e }) {
+  const { t } = useI18n();
+  if (!Number(e.one_off)) return null;
+  return <span className="vr once">{t(Number(e.amount) < 0 && e.category_name === 'Loans' ? 'exp_loan_received' : 'exp_once')}</span>;
+}
+
 const without = (set, id) => { const next = new Set(set); next.delete(id); return next; };
 
 export default function Expenses() {
@@ -197,6 +204,7 @@ export default function Expenses() {
       category_id: tx.category_id || '',
       source: tx.source || 'web',
       day: localDay(tx.created_at),
+      one_off: !!Number(tx.one_off),
       _tx: tx,
     });
     setFormError('');
@@ -219,6 +227,8 @@ export default function Expenses() {
     };
     // The day is sent only when it changed, so an edit never moves a purchase by accident.
     if (form.day && form._tx && form.day !== localDay(form._tx.created_at)) payload.date = form.day;
+    // Likewise: left alone, it stays "not answered".
+    if (form._tx && form.one_off !== !!Number(form._tx.one_off)) payload.one_off = form.one_off;
     setSaving(true);
     setFormError('');
     try {
@@ -397,6 +407,7 @@ export default function Expenses() {
                               {t(e.category_name) || e.category_name || t('exp_uncat')}
                               {sortBy === 'amount' && <> · {new Date(e.created_at).toLocaleDateString(locale, { day: 'numeric', month: 'short' })}</>}
                               <OriginalAmount row={e} before="· " />
+                              <OnceBadge e={e} />
                               <SourceBadge e={e} />
                             </span>
                           </span>
@@ -448,6 +459,15 @@ export default function Expenses() {
               {cats.map(c => <option key={c.category_id} value={c.category_id}>{t(c.name) || c.name}</option>)}
             </select>
           </div>
+          {form._tx && !form._tx.is_virtual && (
+            <label className="exp-once">
+              <input type="checkbox" checked={!!form.one_off} onChange={e => setForm(f => ({ ...f, one_off: e.target.checked }))} />
+              <span className="stack">
+                <span>{t('exp_once_label')}</span>
+                <span className="muted" style={{ fontSize: 'var(--fs-xs)' }}>{t('exp_once_sub')}</span>
+              </span>
+            </label>
+          )}
           {formError && <p className="log-hint" role="alert">{formError}</p>}
           <div className="exp-form-actions">
             {form.expense_id && (

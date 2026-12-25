@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/client';
+import ReviewCard from '../components/ReviewCard';
 import Icon from '../components/ui/Icon';
 import ProgressBar, { pct, tone } from '../components/ui/ProgressBar';
 import GoalRing from '../components/ui/GoalRing';
@@ -617,6 +618,7 @@ function NetPosition({ pnl, expenses, txFailed }) {
             <div className="row" style={{ gap: 6 }}><span className="dot" style={{ background: 'var(--rose)' }} /> {t('dash_out')} <span dir="ltr">{fmt(pnl.total_expenses)}</span></div>
             <div className="row" style={{ gap: 6 }}><span className="dot" style={{ background: 'var(--indigo)' }} /> {t('dash_save')} <span dir="ltr">{fmt(pnl.savings_allocation)}</span></div>
           </div>
+          <OneOffNote oneOff={pnl.one_off} />
         </div>
 
         <div className="stack" style={{ gap: 16, height: '100%', justifyContent: 'space-between' }}>
@@ -641,6 +643,22 @@ function NetPosition({ pnl, expenses, txFailed }) {
       </div>
       <style>{`@media (max-width: 760px){ .np-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 32px !important; } }`}</style>
     </div>
+  );
+}
+
+/* -------- What the spending total holds that will not repeat -------- */
+// A ₪10,000 car paid for by a ₪10,000 loan adds nothing to the total, so without this line it
+// would look as if the car had been lost.
+function OneOffNote({ oneOff }) {
+  const { t } = useI18n();
+  if (!oneOff || (!oneOff.items.length && !oneOff.loans)) return null;
+  const amount = (n) => `\u2066${fmt(n)}\u2069`;
+  const items = oneOff.items.map(i => `${i.description} ${amount(i.amount)}`).join(', ');
+  const text = !items ? 'once_loan' : oneOff.loans ? 'once_both' : 'once_items';
+  return (
+    <p className="muted" style={{ fontSize: 'var(--fs-meta)', margin: '10px 0 0' }}>
+      {t(text).replace('{items}', () => items).replace('{loan}', () => amount(oneOff.loans))}
+    </p>
   );
 }
 
@@ -963,6 +981,7 @@ export default function Dashboard() {
       </div>
 
       <MissingData health={health} charges={pnl?.missing_charges} />
+      <ReviewCard onChange={load} />
 
       {noIncomeYet
         ? <FirstSteps pnl={pnl} />

@@ -8,6 +8,7 @@ import { currentCycle, getCycleOptions, incomeMonthOf } from '../lib/cycle';
 import api from '../api/client';
 import Icon from '../components/ui/Icon';
 import Modal from '../components/ui/Modal';
+import NotIncomeDialog from '../components/NotIncomeDialog';
 import { money } from '../lib/money';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
@@ -82,6 +83,7 @@ export default function Income() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [notIncome, setNotIncome] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
   const [loadFailed, setLoadFailed] = useState(false);
@@ -266,6 +268,15 @@ export default function Income() {
                       <button
                         className="btn ghost icon"
                         style={{ width: 40, height: 40, color: 'var(--text-2)' }}
+                        onClick={() => setNotIncome({ id: entry.income_id, description: entry.description || entry.source, amount: entry.amount })}
+                        title={t('ni_title')}
+                        aria-label={`${t('ni_title')}: ${entry.description || entry.source}`}
+                      >
+                        <Icon name="hand-coins" size={14} />
+                      </button>
+                      <button
+                        className="btn ghost icon"
+                        style={{ width: 40, height: 40, color: 'var(--text-2)' }}
                         onClick={() => openEdit(entry)}
                         title={t('common_edit')}
                         aria-label={`${t('common_edit')}: ${entry.source}`}
@@ -394,6 +405,8 @@ export default function Income() {
           </form>
         </div>
       </Modal>
+
+      <NotIncomeDialog row={notIncome} onClose={() => setNotIncome(null)} onDone={() => { setNotIncome(null); reload(); }} />
 
       {/* Delete confirmation */}
       <Modal open={!!deleteTarget} onClose={() => { setDeleteTarget(null); setError(''); }} label={t('inc_del_title')}>

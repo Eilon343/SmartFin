@@ -77,19 +77,20 @@ exports.getInsights = async (req, res) => {
                         MAX(created_at) AS last_at
                  FROM expenses
                  WHERE user_id = ?
-                   AND is_virtual = FALSE
+                   AND is_virtual = FALSE AND one_off IS NOT TRUE
                    AND created_at >= ?
                    AND created_at < ?
                  GROUP BY category_id, mo`,
                 [shift, user_id, lookbackStart, cycle.start]
             ),
             db.query(
-                // Split by is_fixed: daily[] is every shekel that left (it draws the
-                // cumulative line), but the weekend-habit metric below must see only
+                // Split by is_fixed: daily[] is every shekel that left, one-offs aside
+                // (it draws the cumulative line, against a target made of usual cycles), but the weekend-habit metric below must see only
                 // variable spend — see the day-of-week query for why.
                 `SELECT DAY(DATE_SUB(e.created_at, INTERVAL ? DAY)) AS d,
                         COALESCE(c.is_fixed, FALSE) AS is_fixed,
-                        COALESCE(SUM(e.amount), 0) AS total
+                        COALESCE(SUM(CASE WHEN e.one_off IS NOT TRUE THEN e.amount END), 0) AS total,
+                        SUM(e.one_off IS TRUE) AS one_offs
                  FROM expenses e LEFT JOIN categories c ON e.category_id = c.category_id
                  WHERE e.user_id = ?
                    AND e.is_virtual = FALSE
@@ -122,7 +123,7 @@ exports.getInsights = async (req, res) => {
                 `SELECT DAYOFWEEK(e.created_at) - 1 AS dow, COALESCE(SUM(e.amount), 0) AS total
                  FROM expenses e LEFT JOIN categories c ON e.category_id = c.category_id
                  WHERE e.user_id = ?
-                   AND e.is_virtual = FALSE AND COALESCE(c.is_fixed, FALSE) = FALSE
+                   AND e.is_virtual = FALSE AND COALESCE(c.is_fixed, FALSE) = FALSE AND e.one_off IS NOT TRUE
                    AND e.created_at >= ?
                    AND e.created_at < ?
                  GROUP BY dow`,
@@ -143,7 +144,7 @@ exports.getInsights = async (req, res) => {
                         COALESCE(SUM(e.amount), 0) AS total
                  FROM expenses e LEFT JOIN categories c ON e.category_id = c.category_id
                  WHERE e.user_id = ?
-                   AND e.is_virtual = FALSE AND COALESCE(c.is_fixed, FALSE) = TRUE
+                   AND e.is_virtual = FALSE AND COALESCE(c.is_fixed, FALSE) = TRUE AND e.one_off IS NOT TRUE
                    AND e.created_at >= ?
                    AND e.created_at < ?
                  GROUP BY dom`,
@@ -200,9 +201,11 @@ exports.getInsights = async (req, res) => {
 
         const dayMap = {};      // everything
         const dayMapVar = {};   // variable only
+        let one_offs = 0;
         for (const r of dailyRows[0]) {
             const d = Number(r.d);
             const v = Number(r.total);
+            one_offs += Number(r.one_offs) || 0;
             dayMap[d] = (dayMap[d] || 0) + v;
             if (Number(r.is_fixed) !== 1) dayMapVar[d] = (dayMapVar[d] || 0) + v;
         }
@@ -291,7 +294,9 @@ exports.getInsights = async (req, res) => {
             total_spent,
             three_mo_avg_total,
             by_category,
+            // Without one-offs; how many were left out, so the page can say so.
             daily,
+            one_offs,
             weekend_daily_avg,
             weekend_days_elapsed: weDays,
             weekday_days_elapsed: wdDays,

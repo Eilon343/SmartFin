@@ -73,7 +73,7 @@ function fetchUserRows(user, window, cycle, lookbackStart, shift) {
                     MAX(created_at) AS last_at
              FROM expenses
              WHERE user_id = ?
-               AND is_virtual = FALSE
+               AND is_virtual = FALSE AND one_off IS NOT TRUE
                AND created_at >= ?
                AND created_at < ?
              GROUP BY category_id, mo`,
@@ -85,12 +85,12 @@ function fetchUserRows(user, window, cycle, lookbackStart, shift) {
             [user_id]
         ),
         // Everyday spending only. A rent charge lands in one week, so counting it graded
-        // the calendar rather than the user.
+        // the calendar rather than the user. A one-off says as little about their habits.
         db.query(
             `SELECT e.category_id, c.name, COALESCE(SUM(e.amount), 0) AS total
              FROM expenses e LEFT JOIN categories c ON e.category_id = c.category_id
              WHERE e.user_id = ?
-               AND e.is_virtual = FALSE AND COALESCE(c.is_fixed, FALSE) = FALSE
+               AND e.is_virtual = FALSE AND COALESCE(c.is_fixed, FALSE) = FALSE AND e.one_off IS NOT TRUE
                AND e.created_at >= ? AND e.created_at < ?
              GROUP BY e.category_id, c.name`,
             [user_id, utcSql(window.start), utcSql(window.end)]

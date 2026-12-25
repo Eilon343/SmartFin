@@ -160,6 +160,19 @@ Fixed categories (`categories.is_fixed`) are not run-rated; what is still to be 
 `fixed_ahead`. Rows that paid a subscription, a loan or an installment are left out of `S_d` and
 of `μ_var` too, wherever they are filed: they are counted as commitments.
 
+**One-off spending** (`expenses.one_off = TRUE`, a car for example) counts in full in its own cycle's
+actuals and appears once in the projection, but it is not a pace: it is left out of `S_d`, `μ_var`,
+the standard deviation, the day-of-week shape, the Insights target and curve, the weekly score and
+the pace alerts. Its cycle still counts as history. `pnl.one_off` reports what the total holds of
+it (`spent`, `loans`, `items`), and the dashboard says so under the figures.
+
+**A loan paid out is not income.** It becomes a negative one-off expense in Loans
+(`services/loanPayout.js`), either because the bank's wording says so or because the user did
+(`POST /income/:id/loan`). It therefore offsets the purchase it paid for, and the repayments carry
+the cost afterwards, so neither is counted twice. A repayment enters `loan_payments_ahead` only
+from the loan's first date (`loans.next_payment_date`) and until its last payment, entered or
+estimated from the balance (`services/loanSchedule.js`).
+
 Two estimators were rejected, in opposite directions:
 
 - **The naive run-rate** `(S_d / d) × D`, which this replaced. On day 2 it turned one ₪400
@@ -534,6 +547,16 @@ about two, and missed three real bugs.
 | `failed_imports` | bank rows that could not be imported |
 | `stale_connections` | nothing received for 48 hours |
 | `left_out` | bank rows kept out on purpose: card settlements whose purchases are listed, and moves between own accounts |
+
+## What the app asks about
+
+`GET /api/review` (`services/unusual.js`) lists recent amounts the bank's wording does not explain:
+income of ₪2,000 or more from a payer seen once in 190 days that is not called a salary; an
+everyday purchase of at least ₪1,000 and five times the median from a payee seen once; and a debit
+that names an unlinked loan's lender at about its monthly payment. A payee that took such a payment
+before the loan began is another loan's. Answers are stored on the row (`expenses.one_off`,
+`income.confirmed`, `loans.match_key`); only "not a repayment" is remembered per device. A
+withdrawal from savings leaves income and is listed with what the totals leave out.
 
 ## Checking all of this end to end
 

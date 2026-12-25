@@ -8,6 +8,7 @@ const insightsController = require('../controllers/insightsController');
 const cleanupController = require('../controllers/cleanupController');
 const settingsController = require('../controllers/settingsController');
 const loansController = require('../controllers/loansController');
+const reviewController = require('../controllers/reviewController');
 const commitmentsController = require('../controllers/commitmentsController');
 
 // Auth routes moved to routes/authRoutes.js.
@@ -20,6 +21,7 @@ router.patch('/settings', auth, settingsController.updateSettings);
 router.get('/expenses', auth, expenseController.getAllExpenses);
 router.post('/expenses', auth, expenseController.addExpense);
 router.put('/expenses/:id', auth, expenseController.updateExpense);
+router.put('/expenses/:id/one-off', auth, expenseController.setOneOff);
 router.get('/expenses/summary', auth, expenseController.getSummary);
 router.delete('/expenses/:id', auth, expenseController.deleteExpense);
 router.get('/categories', auth, expenseController.getCategories);
@@ -55,6 +57,11 @@ router.post('/income', auth, incomeController.addIncome);
 router.get('/income/summary', auth, incomeController.getIncomeSummary);
 router.put('/income/:id', auth, incomeController.updateIncome);
 router.delete('/income/:id', auth, incomeController.deleteIncome);
+// What an unusual payment turned out to be.
+router.get('/review', auth, reviewController.getReview);
+router.post('/income/:id/confirm', auth, incomeController.confirmIncome);
+router.post('/income/:id/loan', auth, incomeController.markAsLoan);
+router.post('/income/:id/withdrawal', auth, incomeController.markAsWithdrawal);
 
 router.get('/savings', auth, savingsController.getSavingsGoals);
 router.post('/savings', auth, savingsController.addSavingsGoal);

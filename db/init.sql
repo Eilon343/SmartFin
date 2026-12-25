@@ -95,6 +95,8 @@ CREATE TABLE IF NOT EXISTS expenses (
     source      ENUM('bot', 'apple_pay', 'manual', 'web', 'bank_sync') DEFAULT 'bot',
     is_virtual  BOOLEAN NOT NULL DEFAULT FALSE,
     goal_id     INT NULL,
+    -- TRUE = will not repeat, FALSE = the user said ordinary, NULL = not said (migration 022).
+    one_off     BOOLEAN NULL,
     created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_expenses_goal_id (goal_id),
     FOREIGN KEY (user_id) REFERENCES users(user_id),
@@ -152,6 +154,8 @@ CREATE TABLE IF NOT EXISTS income (
     created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     -- The date it counts by; `month` follows from it. NULL = the month was chosen by hand.
     counted_on  DATE NULL,
+    -- The user said this unusual payment really is income (migration 022).
+    confirmed   BOOLEAN NOT NULL DEFAULT FALSE,
     FOREIGN KEY (user_id) REFERENCES users(user_id)
 );
 

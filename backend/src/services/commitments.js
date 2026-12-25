@@ -15,6 +15,7 @@ const { buildPlans } = require('./installments');
 const { detectRecurring } = require('./recurringDetector');
 const { ruleCategoryOf } = require('./categoryRules');
 const { matchRepayments, applyPayment } = require('./loanPayments');
+const { moveToLoans } = require('./loanPayout');
 const { removeCopies } = require('./importLedger');
 const incomeCycles = require('./incomeCycles');
 const { CARD_SETTLEMENT_PATTERNS, reconcileSettlements } = require('./settlements');
@@ -149,26 +150,17 @@ async function syncDetectedSubscriptions(userId, now = new Date()) {
 const LOAN_DISBURSEMENT_SQL_LIKE = ['%העמדת הלואה%', '%העמדת הלוואה%'];
 async function repairLoanDisbursements() {
     const [rows] = await db.query(
-        `SELECT t.id AS raw_id, i.income_id, i.user_id, i.amount, i.currency, i.description, i.created_at
+        `SELECT i.*
          FROM income i JOIN bank_transactions_raw t ON t.income_id = i.income_id
          WHERE t.description LIKE ? OR t.description LIKE ?`,
         LOAN_DISBURSEMENT_SQL_LIKE
     );
     if (!rows || rows.length === 0) return 0;
-    const [[loansCat] = []] = await db.query(
-        "SELECT category_id FROM categories WHERE user_id IS NULL AND name = 'Loans' LIMIT 1"
-    );
     for (const r of rows) {
         const conn = await db.getConnection();
         try {
             await conn.beginTransaction();
-            const [ins] = await conn.query(
-                `INSERT INTO expenses (user_id, amount, currency, description, category_id, source, created_at)
-                 VALUES (?, ?, ?, ?, ?, 'bank_sync', ?)`,
-                [r.user_id, -Number(r.amount), r.currency || 'ILS', r.description, loansCat?.category_id ?? null, r.created_at]
-            );
-            await conn.query('UPDATE bank_transactions_raw SET income_id = NULL, expense_id = ? WHERE id = ?', [ins.insertId, r.raw_id]);
-            await conn.query('DELETE FROM income WHERE income_id = ?', [r.income_id]);
+            await moveToLoans(conn, { ...r, source: 'Bank Sync' });
             await conn.commit();
         } catch (err) {
             await conn.rollback();

@@ -95,7 +95,7 @@ async function refreshUser(userId, settings) {
         income_id: r.income_id,
         date: r.date,
         payer: payerOf(r),
-        salary: SALARY.test(`${r.source || ''} ${r.description || ''}`),
+        salary: isSalary(r),
         amount: Number(r.amount),
     })), s);
     let changed = 0;
@@ -113,4 +113,9 @@ function payerOf(row) {
     return payeeKey(row.source === 'Bank Sync' ? row.description : row.source);
 }
 
-module.exports = { assignCycles, refreshUser, payerOf };
+/** Whether the bank, or the user, calls this payment a salary. */
+function isSalary(row) {
+    return SALARY.test(`${row.source || ''} ${row.description || ''}`);
+}
+
+module.exports = { assignCycles, refreshUser, payerOf, isSalary };

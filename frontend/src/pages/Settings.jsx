@@ -397,7 +397,7 @@ function BankSyncCard() {
   );
 }
 
-const LEFT_REASONS = ['card_settlement', 'own_transfer'];
+const LEFT_REASONS = ['card_settlement', 'own_transfer', 'savings_withdrawal'];
 
 /** Bank rows kept out of the totals, so a wrong guess about one of them can be seen. */
 function LeftOutCard() {

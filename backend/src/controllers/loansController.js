@@ -1,6 +1,8 @@
 const db = require('../config/db');
 const cy = require('../services/cycle');
-const { addMonthsISO } = require('../services/installments');
+const { isoDate, nextDueDate, estimatePayments, paymentsLeft } = require('../services/loanSchedule');
+const { plausible, namesLender, olderPayees } = require('../services/loanPayments');
+const commitments = require('../services/commitments');
 const { payeeKey } = require('../services/recurringDetector');
 
 // Loans are MANUAL ENTRY. No supported scraper (israeli-bank-scrapers 6.13) returns loan
@@ -10,38 +12,17 @@ const { payeeKey } = require('../services/recurringDetector');
 // `detected_repayments` so adding a loan starts from real numbers.
 
 const LOAN_TYPES = ['mortgage', 'loan', 'overdraft', 'other'];
+const REPAYMENT_PATTERN = /פי?רעון הלו|החזר הלו|משכנתא/;
 const REPAYMENT_PATTERN_SQL = ['%פרעון הלו%', '%פירעון הלו%', '%החזר הלו%', '%משכנתא%'];
 
 const num = (v) => (v == null || v === '' ? null : Number(v));
 const money = (n) => (n == null || !Number.isFinite(Number(n)) ? null : Math.round(Number(n) * 100) / 100);
 
-/**
- * The next date a loan is due, on or after `today`. Taken from payment_day when set
- * (rolls forward on its own every month); otherwise the stored next_payment_date, rolled
- * forward by whole months once it has passed so the list never shows a date in the past.
- */
-function nextDueDate(loan, today) {
-    if (loan.payment_day) {
-        const day = Math.min(28, Math.max(1, Number(loan.payment_day)));
-        const thisMonth = `${today.slice(0, 7)}-${String(day).padStart(2, '0')}`;
-        return thisMonth >= today ? thisMonth : addMonthsISO(thisMonth, 1);
-    }
-    if (!loan.next_payment_date) return null;
-    let d = String(loan.next_payment_date instanceof Date ? isoDate(loan.next_payment_date) : loan.next_payment_date).slice(0, 10);
-    for (let i = 0; d < today && i < 600; i++) d = addMonthsISO(d, 1);
-    return d;
-}
-
-function isoDate(d) {
-    const p = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
 function shapeLoan(row, today) {
     const remaining = row.remaining_payments == null ? null : Number(row.remaining_payments);
     return {
         // remaining_payments reaching 0 (repayments applied automatically) means paid off.
-        finished: remaining === 0,
+        finished: paymentsLeft(row) === 0,
         loan_id: row.loan_id,
         lender: row.lender,
         loan_type: row.loan_type,
@@ -50,13 +31,14 @@ function shapeLoan(row, today) {
         interest_rate: row.interest_rate == null ? null : Number(row.interest_rate),
         monthly_payment: money(row.monthly_payment),
         remaining_payments: row.remaining_payments == null ? null : Number(row.remaining_payments),
+        // Worked out from the balance when nobody entered it. Without a rate, a lower bound.
+        estimated_payments: remaining == null ? estimatePayments(row) : null,
         payment_day: row.payment_day == null ? null : Number(row.payment_day),
         next_payment_date: nextDueDate(row, today),
+        first_payment_date: isoDate(row.next_payment_date),
         match_key: row.match_key || null,
         notes: row.notes || null,
-        balance_updated_at: row.balance_updated_at
-            ? String(row.balance_updated_at instanceof Date ? isoDate(row.balance_updated_at) : row.balance_updated_at).slice(0, 10)
-            : null,
+        balance_updated_at: isoDate(row.balance_updated_at),
         source: 'manual',
         // Repayments applied to this loan automatically (loan_payments), newest first.
         payments: [],
@@ -98,7 +80,7 @@ async function loadLoans(userId) {
             const loan = byLoan.get(p.loan_id);
             if (!loan || loan.payments.length >= 12) continue;
             loan.payments.push({
-                date: String(p.paid_on instanceof Date ? isoDate(p.paid_on) : p.paid_on).slice(0, 10),
+                date: isoDate(p.paid_on),
                 amount: money(p.amount),
                 principal: money(p.principal),
                 balance_after: money(p.balance_after),
@@ -110,22 +92,32 @@ async function loadLoans(userId) {
 
 /**
  * Repayment debits seen in the last ~4 months, grouped per payee — candidates for a loan
- * the user has not entered yet. Only from the user's own expenses; never bank_* tables.
+ * the user has not entered yet, or the repayments of one that is entered but not linked: those
+ * need not say "loan", only name the lender and be the size of its payment.
+ * Only from the user's own expenses; never bank_* tables.
  */
 async function detectedRepayments(userId, loans) {
+    const unlinked = loans.filter((l) => !l.match_key && !l.finished && l.monthly_payment > 0);
     const [rows] = await db.query(
         `SELECT description, amount, created_at FROM expenses
          WHERE user_id = ? AND is_virtual = FALSE AND amount > 0
            AND created_at >= DATE_SUB(CURDATE(), INTERVAL 130 DAY)
-           AND (description LIKE ? OR description LIKE ? OR description LIKE ? OR description LIKE ?)
+           AND (${REPAYMENT_PATTERN_SQL.map(() => 'description LIKE ?').join(' OR ')}${unlinked.map(() => ' OR amount BETWEEN ? AND ?').join('')})
          ORDER BY created_at`,
-        [userId, ...REPAYMENT_PATTERN_SQL]
+        [userId, ...REPAYMENT_PATTERN_SQL, ...unlinked.flatMap((l) => [l.monthly_payment * 0.8 - 5, l.monthly_payment * 1.2 + 5])]
     );
+    const older = new Map(unlinked.map((l) => [l, olderPayees(l, (rows || []).map((r) => ({ ...r, date: isoDate(new Date(r.created_at)) })))]));
+    const lenderOf = (r) => unlinked.find((l) => plausible(Number(r.amount), l.monthly_payment)
+        && !older.get(l).has(payeeKey(r.description))
+        && (REPAYMENT_PATTERN.test(r.description || '') || namesLender(l.lender, r.description)));
     const linked = new Set(loans.map((l) => l.match_key).filter(Boolean));
     const groups = new Map();
     for (const r of rows || []) {
         const key = payeeKey(r.description);
+        const loan = lenderOf(r);
+        if (!loan && !REPAYMENT_PATTERN.test(r.description || '')) continue;
         if (!groups.has(key)) groups.set(key, { match_key: key, description: r.description, payments: [] });
+        if (loan) groups.get(key).loan = loan;
         groups.get(key).payments.push({ date: isoDate(new Date(r.created_at)), amount: Number(r.amount) });
     }
     return [...groups.values()]
@@ -137,6 +129,9 @@ async function detectedRepayments(userId, loans) {
                 // but the "add as loan" suggestion hides it.
                 linked: linked.has(g.match_key),
                 match_key: g.match_key,
+                // The entered loan these look like, still to be confirmed.
+                loan_id: g.loan?.loan_id ?? null,
+                lender: g.loan?.lender ?? null,
                 description: g.description,
                 payments_seen: g.payments.length,
                 average_amount: money(avg),
@@ -146,6 +141,13 @@ async function detectedRepayments(userId, loans) {
             };
         });
 }
+
+/** Debits that look like repayments of a loan the user has entered but not linked to them. */
+exports.suggestedRepayments = async (userId) => {
+    const loans = await loadLoans(userId);
+    if (!loans.some((l) => !l.match_key && l.monthly_payment > 0)) return [];
+    return (await detectedRepayments(userId, loans)).filter((p) => !p.linked && p.loan_id);
+};
 
 exports.getLoans = async (req, res) => {
     try {
@@ -205,16 +207,20 @@ function validate(body, { partial = false } = {}) {
     return { values: out, errors };
 }
 
+async function insertLoan(conn, user_id, values) {
+    const cols = Object.keys(values);
+    const [result] = await conn.query(
+        `INSERT INTO loans (user_id, ${cols.join(', ')}, balance_updated_at) VALUES (?, ${cols.map(() => '?').join(', ')}, CURDATE())`,
+        [user_id, ...cols.map((c) => values[c])]
+    );
+    return result.insertId;
+}
+
 exports.addLoan = async (req, res) => {
     const { values, errors } = validate(req.body || {});
     if (errors.length) return res.status(400).json({ error: errors.join('; ') });
     try {
-        const cols = Object.keys(values);
-        const [result] = await db.query(
-            `INSERT INTO loans (user_id, ${cols.join(', ')}, balance_updated_at) VALUES (?, ${cols.map(() => '?').join(', ')}, CURDATE())`,
-            [req.user.user_id, ...cols.map((c) => values[c])]
-        );
-        res.json({ loan_id: result.insertId });
+        res.json({ loan_id: await insertLoan(db, req.user.user_id, values) });
     } catch (err) {
         console.error('addLoan error:', err);
         res.status(500).json({ error: 'Failed to add loan' });
@@ -237,6 +243,8 @@ exports.updateLoan = async (req, res) => {
             [...cols.map((c) => values[c]), id, req.user.user_id]
         );
         if (!result.affectedRows) return res.status(404).json({ error: 'Loan not found' });
+        // Repayments that are already in the books count from the moment the loan is linked.
+        if (values.match_key) await commitments.applyLoanPayments(req.user.user_id);
         res.json({ success: true });
     } catch (err) {
         console.error('updateLoan error:', err);
@@ -260,6 +268,8 @@ exports.deleteLoan = async (req, res) => {
     }
 };
 
+exports.validateLoan = validate;
+exports.insertLoan = insertLoan;
 exports.loadLoans = loadLoans;
 exports.summarizeLoans = summarizeLoans;
 exports.nextDueDate = nextDueDate;

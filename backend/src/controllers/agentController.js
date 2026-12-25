@@ -131,7 +131,7 @@ async function buildSnapshot(req) {
         run(expenseController.getBudgets, req, { month }),
         run(insightsController.getInsights, req, { month }),
         db.query(
-            `SELECT e.created_at, e.amount, e.description, c.name AS category
+            `SELECT e.created_at, e.amount, e.description, e.one_off, c.name AS category
              FROM expenses e LEFT JOIN categories c ON e.category_id = c.category_id
                   AND (c.user_id IS NULL OR c.user_id = ?)
              WHERE e.user_id = ? AND e.is_virtual = FALSE
@@ -186,6 +186,9 @@ async function buildSnapshot(req) {
         spent: pnl.total_expenses,
         spent_fixed: pnl.fixed_expenses,
         spent_variable: pnl.variable_expenses,
+        // Inside `spent`: what will not repeat, and the loans received that `spent` is net of.
+        spent_one_off: pnl.one_off.spent,
+        loans_received: pnl.one_off.loans,
         spent_forecast: pnl.projected_expenses,
         subscriptions_ahead: pnl.subscription_total,
         // Committed money still to leave this cycle that is not spent yet (in net_forecast).
@@ -223,6 +226,7 @@ async function buildSnapshot(req) {
             amount: money(Number(r.amount)),
             description: r.description,
             category: r.category || 'Uncategorized',
+            one_off: Number(r.one_off) === 1,
         })),
     };
 }

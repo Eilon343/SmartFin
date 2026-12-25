@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const fx = require('../services/forecastMath');
+const loanSchedule = require('../services/loanSchedule');
 const cy = require('../services/cycle');
 const inst = require('../services/installments');
 const exchange = require('../services/exchange');
@@ -513,7 +514,7 @@ exports.getPnL = async (req, res) => {
             db.query(
                 `SELECT DATE_FORMAT(DATE_SUB(e.created_at, INTERVAL ? DAY), '%Y-%m') AS month,
                         e.amount AS total, COALESCE(c.is_fixed, FALSE) AS is_fixed, c.name AS category,
-                        e.category_id, e.description, DATE_FORMAT(e.created_at, '%Y-%m-%d') AS on_date
+                        e.category_id, e.description, e.one_off, DATE_FORMAT(e.created_at, '%Y-%m-%d') AS on_date
                  FROM expenses e LEFT JOIN categories c ON e.category_id = c.category_id
                  WHERE e.user_id = ? AND e.is_virtual = FALSE
                    AND e.created_at >= ?
@@ -526,6 +527,7 @@ exports.getPnL = async (req, res) => {
                 `SELECT DAYOFWEEK(e.created_at) - 1 AS dow, COALESCE(SUM(e.amount), 0) AS total
                  FROM expenses e LEFT JOIN categories c ON e.category_id = c.category_id
                  WHERE e.user_id = ? AND e.is_virtual = FALSE AND COALESCE(c.is_fixed, FALSE) = FALSE
+                   AND e.one_off IS NOT TRUE
                    AND e.created_at >= ?
                    AND e.created_at < ?
                  GROUP BY dow`,
@@ -540,7 +542,9 @@ exports.getPnL = async (req, res) => {
             ),
             // Active loans with a known payment day.
             db.query(
-                `SELECT monthly_payment, payment_day, next_payment_date, match_key FROM loans
+                `SELECT lender, monthly_payment, payment_day, next_payment_date, match_key,
+                        original_amount, outstanding_balance, interest_rate, remaining_payments
+                 FROM loans
                  WHERE user_id = ? AND active = TRUE AND monthly_payment > 0
                    AND (remaining_payments IS NULL OR remaining_payments > 0)`,
                 [user_id]
@@ -567,6 +571,7 @@ exports.getPnL = async (req, res) => {
             category: r.category || null,
             category_id: r.category_id ?? null,
             description: r.description || '',
+            one_off: Number(r.one_off) === 1,
             date: r.on_date || `${r.month}-01`,
         }));
         const { committed, paid, isAhead } = matchCommitted(spendRows, {
@@ -601,11 +606,8 @@ exports.getPnL = async (req, res) => {
         // Committed money still to leave this cycle that is not in `expenses` yet.
         // A past cycle has none: every date in it is already behind us.
         // DATE columns come back as local-midnight Dates; read them with local getters.
-        const isoOf = (v) => (v instanceof Date
-            ? `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`
-            : (v == null ? null : String(v).slice(0, 10)));
         const installments_ahead = inst.installmentsAhead(
-            (planRows || []).map(r => ({ ...r, last_payment_date: isoOf(r.last_payment_date) }))
+            (planRows || []).map(r => ({ ...r, last_payment_date: loanSchedule.isoDate(r.last_payment_date) }))
                 .filter(r => r.last_payment_date),
             // A plan's payments are the ones NOT imported yet, so one whose day has just passed
             // is late rather than paid, and is still waited for.
@@ -614,11 +616,22 @@ exports.getPnL = async (req, res) => {
         );
         const loan_payments_ahead = (loanRows || [])
             .map(l => {
-                const day = l.payment_day || (l.next_payment_date ? Number(isoOf(l.next_payment_date).slice(8, 10)) : null);
-                return day ? { loan: l, amount: Number(l.monthly_payment), date: cy.chargeDateInCycle(cycle, day) } : null;
+                const date = loanSchedule.dueInCycle(l, cycle, todayISO);
+                return date ? { loan: l, amount: Number(l.monthly_payment), date } : null;
             })
             .filter(l => l && stillDue(l.loan, l.date))
             .reduce((sum, l) => sum + l.amount, 0);
+        // What this cycle's spending holds that will not repeat, and the loans that paid for it.
+        const oneOffs = spendRows.filter(r => r.cycle === month && r.one_off && r.date < windowEnd);
+        const sumOf = (rows) => Math.round(rows.reduce((s, r) => s + r.amount, 0) * 100) / 100;
+        const isPayout = (r) => r.amount < 0 && r.category === 'Loans';
+        const one_off = {
+            spent: sumOf(oneOffs.filter(r => !isPayout(r))),
+            loans: Math.abs(sumOf(oneOffs.filter(isPayout))),
+            variable: sumOf(oneOffs.filter(r => !r.is_fixed)),
+            items: oneOffs.filter(r => r.amount > 0).sort((a, b) => b.amount - a.amount).slice(0, 3)
+                .map(r => ({ description: r.description, amount: r.amount })),
+        };
         const savings_allocation = Number(savRows[0].total);
         const fixed_income = Number(fixedRows[0].total);
         const variable_actual = Number(varActualRows[0].total);
@@ -652,7 +665,9 @@ exports.getPnL = async (req, res) => {
         });
         const incomeHistory = perCycle(incomeRows.filter(r => r.variable));
         const variableRows = spendRows.filter(r => !r.is_fixed);
-        const expenseHistory = perCycle(variableRows);
+        // A one-off counts in full in its own cycle and says nothing about a usual one. Its cycle
+        // still counts as history, so one that held little else weighs in with what it held.
+        const expenseHistory = perCycle(variableRows.map(r => (r.one_off ? { ...r, amount: 0 } : r)));
         const incomeMonths = incomeHistory.length;
         const expenseMonths = expenseHistory.length;
         const variable_avg = fx.decayedMean(incomeHistory, month);
@@ -698,14 +713,14 @@ exports.getPnL = async (req, res) => {
         let projected_variable = variable_sum;
         let fixed_ahead = 0;
         if (isLiveCycle) {
-            // Charges counted one by one are not a pace. Their cycles still count as history,
+            // Charges counted one by one are not a pace, and neither is a purchase made once. Their cycles still count as history,
             // so a cycle that held nothing else weighs in as zero.
             const flexHistory = expenseHistory.map(h => ({
                 month: h.month,
-                total: h.total - variableRows.reduce((s, r) => s + (r.cycle === h.month && committed.has(r) ? r.amount : 0), 0),
+                total: h.total - variableRows.reduce((s, r) => s + (r.cycle === h.month && !r.one_off && committed.has(r) ? r.amount : 0), 0),
             }));
             const paidCharges = variableRows
-                .filter(r => r.cycle === month && r.date <= todayISO && committed.has(r))
+                .filter(r => r.cycle === month && r.date <= todayISO && (r.one_off || committed.has(r)))
                 .reduce((s, r) => s + r.amount, 0);
             projected_variable = paidCharges + fx.projectVariableExpenses({
                 spentToDate: variable_sum - paidCharges,
@@ -722,7 +737,7 @@ exports.getPnL = async (req, res) => {
             // with it, spent the rent until the day it left. Money received into a fixed
             // category (a loan paid out) says nothing about what it costs.
             fixed_ahead = stillExpected(
-                spendRows.filter(r => r.is_fixed && r.amount > 0 && !committed.has(r)).map(r => ({
+                spendRows.filter(r => r.is_fixed && r.amount > 0 && !r.one_off && !committed.has(r)).map(r => ({
                     cycle: r.cycle,
                     key: payeeKey(r.description) && `${r.category}|${payeeKey(r.description)}`,
                     amount: r.amount,
@@ -812,6 +827,7 @@ exports.getPnL = async (req, res) => {
             safe_to_spend_headroom: fx.money(safe.headroom),
             days_left: safe.days_left,
             history_months: Math.max(incomeMonths, expenseMonths),
+            one_off,
             unconverted_count: unconverted,
             missing_charges,
             subscriptions_due,
@@ -870,7 +886,7 @@ exports.addExpense = async (req, res) => {
 exports.updateExpense = async (req, res) => {
     const user_id = req.user.user_id;
     const { id } = req.params;
-    const { amount, currency = 'ILS', description, category_id, source } = req.body;
+    const { amount, currency = 'ILS', description, category_id, source, one_off } = req.body;
 
     // A refund is a negative row, and has to be editable like any other: refusing it left a
     // refund stuck in whatever category it was given.
@@ -880,26 +896,46 @@ exports.updateExpense = async (req, res) => {
 
     // The day is changed only when the client sends one, with the same rules as logging:
     // a past day is stored as that date, today as the current time.
-    let dateSql = '';
-    const dateArgs = [];
+    let extraSql = '';
+    const extraArgs = [];
+    if (one_off !== undefined) {
+        extraSql += ', one_off = ?';
+        extraArgs.push(one_off == null ? null : !!one_off);
+    }
     if (req.body.date !== undefined) {
         const date = loggedDate(req.body.date);
         if (date === false) return res.status(400).json({ error: 'Invalid date' });
-        dateSql = ', created_at = ?';
-        dateArgs.push(date || cy.nowForSql());
+        extraSql += ', created_at = ?';
+        extraArgs.push(date || cy.nowForSql());
     }
 
     try {
         if (!await categoryAllowed(category_id, user_id)) return res.status(400).json({ error: 'Invalid category' });
         const found = await withGoal(user_id, id, (conn) => conn.query(
-            `UPDATE expenses SET amount = ?, currency = ?, original_amount = NULL, original_currency = NULL, description = ?, category_id = ?, source = ?${dateSql} WHERE expense_id = ? AND user_id = ?`,
-            [Number(amount), currency, description?.trim() || null, category_id || null, source || 'web', ...dateArgs, id, user_id]
+            `UPDATE expenses SET amount = ?, currency = ?, original_amount = NULL, original_currency = NULL, description = ?, category_id = ?, source = ?${extraSql} WHERE expense_id = ? AND user_id = ?`,
+            [Number(amount), currency, description?.trim() || null, category_id || null, source || 'web', ...extraArgs, id, user_id]
         ), Number(amount));
         if (!found) return res.status(404).json({ error: 'Not found' });
         await exchange.settle(user_id, currency);
         res.json({ success: true });
     } catch (err) {
         console.error('updateExpense error:', err);
+        res.status(500).json({ error: 'Failed to update expense' });
+    }
+};
+
+/** The answer to "will this repeat?", without touching anything else on the row. */
+exports.setOneOff = async (req, res) => {
+    if (typeof req.body.one_off !== 'boolean') return res.status(400).json({ error: 'one_off must be true or false' });
+    try {
+        const [result] = await db.query(
+            'UPDATE expenses SET one_off = ? WHERE expense_id = ? AND user_id = ? AND is_virtual = FALSE',
+            [req.body.one_off, req.params.id, req.user.user_id]
+        );
+        if (!result.affectedRows) return res.status(404).json({ error: 'Not found' });
+        res.json({ success: true });
+    } catch (err) {
+        console.error('setOneOff error:', err);
         res.status(500).json({ error: 'Failed to update expense' });
     }
 };

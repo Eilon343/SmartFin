@@ -89,6 +89,9 @@ const agent = require(`${src}controllers/agentController`);
 const banks = require(`${src}controllers/bankConnectionController`);
 let health = null;
 try { health = require(`${src}controllers/dataHealthController`); } catch { /* not in every version */ }
+let review = null;
+try { review = require(`${src}controllers/reviewController`); } catch { /* not in every version */ }
+const loansApi = require(`${src}controllers/loansController`);
 
 // The scheduler's two loops queue themselves with setTimeout; here they run when told to.
 const realTimeout = global.setTimeout;
@@ -187,6 +190,32 @@ let user;
         if (ids[world.card] && !cardFrom) {
             cardFrom = cardFeed().filter((t) => t.seen <= day).map((t) => t.date.slice(0, 10)).filter((d) => d >= w.add(day, -90)).sort()[0];
         }
+        const asked = async (kind, id) => (await call(review.getReview)).questions.filter((q) => q.kind === kind && q.id === id).length;
+        const { car } = world;
+        if (car && review) {
+            // The user answers the app's questions as soon as it can ask them.
+            const [[got]] = await pool.query("SELECT income_id AS id FROM income WHERE user_id = ? AND description = 'מגדל מקפת קרנות'", [user]);
+            if (got) {
+                expect(day, 'asked about the loan', await asked('income', got.id), 1);
+                ({ loan_id: car.loan } = await call(income.markAsLoan, { params: { id: got.id }, body: { monthly_payment: car.monthly, next_payment_date: car.first } }));
+            }
+            const [[bought]] = await pool.query("SELECT expense_id AS id FROM expenses WHERE user_id = ? AND description = 'רכישת רכב'", [user]);
+            if (bought && !car.marked) {
+                expect(day, 'asked about the car', await asked('expense', bought.id), 1);
+                await call(expense.setOneOff, { params: { id: bought.id }, body: { one_off: true } });
+                expect(day, 'asked about the car again', await asked('expense', bought.id), 0);
+                car.marked = true;
+            }
+            if (car.loan && !car.linked) {
+                const { questions } = await call(review.getReview);
+                const q = questions.find((x) => x.kind === 'repayment');
+                expect(day, 'asked about the repayment', q ? 1 : 0, car.first <= lastSync.leumi ? 1 : 0);
+                if (q) {
+                    await call(loansApi.updateLoan, { params: { id: q.id }, body: { match_key: q.match_key } });
+                    car.linked = true;
+                }
+            }
+        }
         if (day < '2026-06-20') continue;
 
         // ── Every figure for this moment ────────────────────────────────────────────────────
@@ -215,6 +244,28 @@ let user;
         }
         const [[g]] = await pool.query('SELECT saved_amount AS n FROM savings_goals WHERE goal_id = ?', [goal]);
         expect(day, 'savings goal', Number(g.n), saved);
+
+        if (car?.loan) {
+            const inCycle = (d) => d >= fact.start && d < fact.end;
+            const oneOffs = pnl.one_off;
+            expect(day, 'one-off: the car', oneOffs.spent, car.marked && inCycle(car.boughtOn) ? car.amount : 0);
+            expect(day, 'one-off: the loan', oneOffs.loans, inCycle(car.loanOn) ? car.amount : 0);
+            // The world ends in November; the loan does not.
+            const due = [...car.paid, '2026-12-15'].filter((d) => inCycle(d));
+            // While the bank is silent, a payment whose day has passed may or may not have left.
+            if (due.every((d) => d > day || d <= lastSync.leumi)) {
+                expect(day, 'loan payment ahead', pnl.loan_payments_ahead, due.filter((d) => d > day).length * car.monthly);
+            }
+            const { loans: [owed] } = await call(loansApi.getLoans);
+            const paid = car.paid.filter((d) => d <= lastSync.leumi).length;
+            expect(day, 'loan balance', owed.outstanding_balance, car.amount - paid * car.monthly);
+        }
+        const { tuition } = world;
+        if (tuition && cardFrom && lastSync[world.card] === day) {
+            const ahead = tuition.dates.some((d) => d >= cardFrom && d <= day)
+                ? tuition.dates.filter((d) => d > day && d < fact.end).length * tuition.monthly : 0;
+            expect(day, 'instalments ahead', pnl.installments_ahead, ahead);
+        }
 
         // The change the dashboard shows against the previous cycle to the same day.
         const before = w.cycleStart(w.add(fact.start, -1), anchor);

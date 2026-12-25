@@ -317,18 +317,19 @@ describe('boot repairs (DB-touching, mocked)', () => {
 
     test('repairLoanDisbursements moves a loan out of income inside one transaction', async () => {
         db.query
-            .mockResolvedValueOnce([[{ raw_id: 5, income_id: 8, user_id: 42, amount: '41000.00', currency: 'ILS', description: 'העמדת הלואה', created_at: '2026-10-02' }]])
-            .mockResolvedValueOnce([[{ category_id: 20 }]]);
+            .mockResolvedValueOnce([[{ income_id: 8, user_id: 42, amount: '41000.00', currency: 'ILS', source: 'Bank Sync', description: 'העמדת הלואה', created_at: '2026-10-02' }]]);
         // resetMocks wipes the pool's defaults; re-arm the connection for this test.
         db.getConnection.mockResolvedValue(db._conn);
         for (const fn of ['beginTransaction', 'commit', 'rollback']) db._conn[fn].mockResolvedValue();
-        db._conn.query.mockResolvedValueOnce([{ insertId: 99 }]).mockResolvedValue([{ affectedRows: 1 }]);
+        db._conn.query.mockResolvedValueOnce([[{ category_id: 20 }]]).mockResolvedValueOnce([{ insertId: 99 }]).mockResolvedValue([{ affectedRows: 1 }]);
         expect(await commitments.repairLoanDisbursements()).toBe(1);
         const calls = db._conn.query.mock.calls;
-        expect(calls[0][0]).toMatch(/INSERT INTO expenses/);
-        expect(calls[0][1]).toEqual([42, -41000, 'ILS', 'העמדת הלואה', 20, '2026-10-02']);
-        expect(calls[1][1]).toEqual([99, 5]);
-        expect(calls[2][0]).toMatch(/DELETE FROM income/);
+        expect(calls[1][0]).toMatch(/INSERT INTO expenses/);
+        expect(calls[1][1]).toEqual([42, -41000, 'ILS', null, null, 'העמדת הלואה', 20, 'bank_sync', '2026-10-02']);
+        // The bank's row, and what a removed connection remembers of it, point at the new one.
+        expect(calls[2]).toEqual([expect.stringContaining('bank_transactions_raw'), [99, 8, 42]]);
+        expect(calls[3]).toEqual([expect.stringContaining('bank_import_history'), [99, 8, 42]]);
+        expect(calls[4][0]).toMatch(/DELETE FROM income/);
         expect(db._conn.commit).toHaveBeenCalled();
     });
 });

@@ -20,7 +20,7 @@ const TYPES = ['loan', 'mortgage', 'overdraft', 'other'];
 const TYPE_ICON = { loan: 'landmark', mortgage: 'home', overdraft: 'minus-circle', other: 'file-text' };
 const EMPTY_FORM = {
   lender: '', loan_type: 'loan', original_amount: '', outstanding_balance: '', interest_rate: '',
-  monthly_payment: '', remaining_payments: '', payment_day: '', notes: '', match_key: '',
+  monthly_payment: '', remaining_payments: '', payment_day: '', next_payment_date: '', notes: '', match_key: '',
 };
 
 // 'YYYY-MM-DD' as a local date: new Date(iso) reads it as UTC and can land a day early.
@@ -71,6 +71,7 @@ export default function Loans() {
       original_amount: s(l.original_amount), outstanding_balance: s(l.outstanding_balance),
       interest_rate: s(l.interest_rate), monthly_payment: s(l.monthly_payment),
       remaining_payments: s(l.remaining_payments), payment_day: s(l.payment_day),
+      next_payment_date: l.first_payment_date || '',
       notes: l.notes || '', match_key: l.match_key || '',
     });
     setError('');
@@ -86,6 +87,15 @@ export default function Loans() {
     });
   }
 
+  async function link(d) {
+    try {
+      await api.put(`/loans/${d.loan_id}`, { match_key: d.match_key });
+      reload();
+    } catch {
+      setLoadError(t('loan_err_save'));
+    }
+  }
+
   async function handleSave(e) {
     e.preventDefault();
     setError('');
@@ -98,6 +108,7 @@ export default function Loans() {
       monthly_payment: toNum(form.monthly_payment) ?? 0,
       remaining_payments: toNum(form.remaining_payments),
       payment_day: toNum(form.payment_day),
+      next_payment_date: form.next_payment_date || null,
       notes: form.notes.trim() || null,
       match_key: form.match_key || null,
     };
@@ -195,6 +206,11 @@ export default function Loans() {
                 </span>
               </div>
               <span className="mono tnum" style={{ fontSize: 'var(--fs-sm)' }}>{fmt(d.last_amount, 2)}</span>
+              {d.loan_id && (
+                <button className="btn primary" onClick={() => link(d)}>
+                  <Icon name="link" size={14} /> {t('loan_link_to').replace('{lender}', () => d.lender)}
+                </button>
+              )}
               <button className="btn" onClick={() => fromDetected(d)}>
                 <Icon name="plus" size={14} /> {t('loan_add_from_detected')}
               </button>
@@ -263,7 +279,7 @@ export default function Loans() {
                 ['loan_original', fmt(detail.original_amount, 2)],
                 ['loan_monthly', fmt(detail.monthly_payment, 2)],
                 ['loan_rate', detail.interest_rate == null ? '—' : `${detail.interest_rate}%`],
-                ['loan_remaining', detail.remaining_payments ?? '—'],
+                ['loan_remaining', detail.remaining_payments ?? (detail.estimated_payments ? t('loan_about').replace('{n}', detail.estimated_payments) : '—')],
                 ['loan_next', detail.next_payment_date ? fmtDate(detail.next_payment_date, lang) : '—'],
                 ['loan_balance_as_of', detail.balance_updated_at ? fmtDate(detail.balance_updated_at, lang) : '—'],
               ].map(([k, v]) => (
@@ -321,6 +337,7 @@ export default function Loans() {
               {field('interest_rate', t('loan_rate'), { type: 'number', step: '0.001', min: '0', max: '100' })}
               {field('remaining_payments', t('loan_remaining'), { type: 'number', step: '1', min: '0' })}
               {field('payment_day', t('loan_payment_day'), { type: 'number', step: '1', min: '1', max: '28', placeholder: '1–28' })}
+              {field('next_payment_date', t('loan_first'), { type: 'date' })}
             </div>
             <div className="field">
               <label htmlFor="loan-link">{t('loan_link')}</label>

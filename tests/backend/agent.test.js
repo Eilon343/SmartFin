@@ -119,7 +119,7 @@ describe('GET /api/agent/snapshot', () => {
         expect(shopping.daily_allowance).toBeCloseTo(600 / b.days_left, 2);
 
         // 22:30 UTC on the 14th is already the 15th in Israel.
-        expect(b.recent_expenses[0]).toEqual({ date: `${MONTH_NOW}-15`, amount: 120.5, description: 'Shawarma', category: 'Food' });
+        expect(b.recent_expenses[0]).toEqual({ date: `${MONTH_NOW}-15`, amount: 120.5, description: 'Shawarma', category: 'Food', one_off: false });
         expect(b.categories.find(c => c.category === 'Housing').daily_allowance).toBeNull();
     });
 });

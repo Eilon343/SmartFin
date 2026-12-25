@@ -623,14 +623,14 @@ function txnDateOf(row) {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-async function importExpense(row, amount, categoryName) {
+async function importExpense(row, amount, categoryName, oneOff = null) {
     const date = txnDateOf(row);
     let id = await ledger.findOrphan('expenses', { userId: row.user_id, date, description: row.description, amount });
     if (!id) {
         const categoryId = categoryName ? await resolveOrCreateCategory(row.user_id, categoryName) : null;
         const [ins] = await db.query(
-            'INSERT INTO expenses (user_id, amount, currency, description, category_id, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [row.user_id, amount, exchange.normalizeCurrency(row.currency), row.description, categoryId, 'bank_sync', date]
+            'INSERT INTO expenses (user_id, amount, currency, description, category_id, source, created_at, one_off) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [row.user_id, amount, exchange.normalizeCurrency(row.currency), row.description, categoryId, 'bank_sync', date, oneOff]
         );
         id = ins.insertId;
     }
@@ -744,9 +744,9 @@ async function runCategorizationDrain() {
         const parkedBy = new Map();   // user_id -> rows that exhausted their retries NOW
         for (const row of liveRows) {
             try {
-                const { action, amount } = decisions.get(row.id);
+                const { action, amount, reason } = decisions.get(row.id);
                 if (action === 'expense') {
-                    await importExpense(row, amount, categoryByRowId.get(row.id));
+                    await importExpense(row, amount, categoryByRowId.get(row.id), reason === 'loan_disbursement' || null);
                 } else {
                     await importIncome(row, amount);
                 }

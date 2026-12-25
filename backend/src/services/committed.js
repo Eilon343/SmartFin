@@ -8,7 +8,7 @@
  */
 const cy = require('./cycle');
 const { payeeKey } = require('./recurringDetector');
-const { plausible } = require('./loanPayments');
+const { plausible, namesLender, olderPayees } = require('./loanPayments');
 
 const NEAR_DAYS = 12; // how far from its day a charge can post and still be that charge
 const LATE_DAYS = 7;  // how long an unpaid charge is waited for
@@ -39,7 +39,7 @@ function looksLikeSubscription(sub, row) {
 function paysLoan(loan, row) {
     const amount = Number(loan.monthly_payment);
     if (loan.match_key) return payeeKey(row.description) === loan.match_key && plausible(row.amount, amount);
-    return row.category === 'Loans' && plausible(row.amount, amount);
+    return (row.category === 'Loans' || namesLender(loan.lender, row.description)) && plausible(row.amount, amount);
 }
 
 function paysInstallment(plan, row) {
@@ -63,7 +63,10 @@ function matchCommitted(rows, { subscriptions = [], loans = [], plans = [] }) {
         paidBy.set(charge, mine);
     };
     plans.forEach((p) => link(p, paysInstallment));
-    loans.forEach((l) => link(l, paysLoan));
+    loans.forEach((l) => {
+        const others = l.match_key ? new Set() : olderPayees(l, rows);
+        link(l, (loan, row) => paysLoan(loan, row) && !others.has(payeeKey(row.description)));
+    });
     subscriptions.forEach((s) => link(s, paysSubscription));
     subscriptions.filter((s) => paidBy.get(s).length === 0).forEach((s) => link(s, looksLikeSubscription));
 

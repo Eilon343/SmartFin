@@ -29,6 +29,8 @@ function CategoryBars({ data, t }) {
     .sort((a, b) => b.value - a.value), [data]);
   const total = rows.reduce((s, x) => s + x.value, 0);
   const max = rows[0]?.value || 1;
+  // A category below zero (a loan received, refunds) has no bar, so the total says what it lacks.
+  const credits = (data.by_category || []).reduce((s, c) => s + Math.min(0, c.spent), 0);
 
   return (
     <section className="card card-pad-lg" aria-labelledby="ins-cats">
@@ -36,6 +38,7 @@ function CategoryBars({ data, t }) {
         <h2 className="h2" id="ins-cats">{t('ins_cats_title')}</h2>
         {rows.length > 0 && <span className="muted mono tnum" style={{ fontSize: 'var(--fs-meta)' }}>{fmt(total)}</span>}
       </div>
+      {credits < -0.5 && <p className="muted" style={{ margin: '-8px 0 14px', fontSize: 'var(--fs-xs)' }}>{t('ins_cats_credits').replace('{amount}', () => `\u2066${fmt(-credits)}\u2069`)}</p>}
       {rows.length === 0 ? (
         <p className="muted" style={{ margin: 0, fontSize: 'var(--fs-sm)' }}>{t('ins_donut_empty')}</p>
       ) : (
@@ -182,6 +185,7 @@ function MomentumChart({ data, t }) {
             {target > 0 ? t('ins_mom_sub').replace('{target}', fmt(target)) : t('ins_mom_sub_none')}
           </span>
           {target > 0 && <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>{targetNote}</span>}
+          {data.one_offs > 0 && <span className="muted-2" style={{ fontSize: 'var(--fs-xs)' }}>{t('ins_mom_once')}</span>}
         </div>
         {target > 0 && (
           <span className={`chip ${isOver ? 'down' : 'up'}`}>

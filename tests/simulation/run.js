@@ -26,7 +26,7 @@ const mysql = require(path.join(__dirname, '../../backend/node_modules/mysql2/pr
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
 (async () => {
-    const admin = await mysql.createConnection({ host: env.SIM_DB_HOST, port: env.SIM_DB_PORT, user: 'root', password: env.SIM_DB_PASSWORD, multipleStatements: true, charset: 'utf8mb4' });
+    const admin = await mysql.createConnection({ host: env.SIM_DB_HOST, port: env.SIM_DB_PORT, user: 'root', password: env.SIM_DB_PASSWORD, multipleStatements: true, allowPublicKeyRetrieval: true, charset: 'utf8mb4' });
     // Its data is thrown away, so nothing has to survive a crash.
     await admin.query('SET GLOBAL innodb_flush_log_at_trx_commit = 0; SET GLOBAL sync_binlog = 0; SET GLOBAL max_connections = 1000');
     const schema = fs.readFileSync(path.join(root, 'db/init.sql'), 'utf8')

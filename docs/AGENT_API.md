@@ -65,6 +65,7 @@ The current cycle (from the user's cycle anchor day, not the calendar month).
 | `today`, `cycle_start`, `cycle_end`, `cycle_day`, `days_in_cycle`, `days_left` | Where we are in the cycle |
 | `income_received`, `income_forecast` | Income so far / expected by cycle end |
 | `spent`, `spent_fixed`, `spent_variable`, `spent_forecast` | Spending so far / expected by cycle end |
+| `spent_one_off`, `loans_received` | Inside `spent`: spending marked as not repeating, and loans received, which `spent` is net of |
 | `subscriptions_ahead`, `savings_set_aside` | Committed money still to leave / moved to savings |
 | `net_now`, `net_forecast`, `net_forecast_low`, `net_forecast_high` | Balance now / expected at cycle end (range is null with < 2 months history) |
 | `headroom`, `daily_allowance` | Money free for the rest of the cycle, and per day |
@@ -78,7 +79,7 @@ The current cycle (from the user's cycle anchor day, not the calendar month).
 | `subscriptions` | `monthly_total`, `items[]`: `name, amount, day_of_month, category, auto_detected, confirmed` |
 | `installments` | `active_count, monthly_commitment, remaining_total`, `items[]`: `merchant, monthly_amount, total_amount, total_payments, payments_made, remaining_payments, remaining_amount, next_payment_date, end_date` |
 | `loans_summary` | `count, total_outstanding, total_monthly_payment, next_payment {lender, date, amount}` |
-| `recent_expenses[]` | Last 10: `date, amount, description, category` |
+| `recent_expenses[]` | Last 10: `date, amount, description, category, one_off` |
 
 ### `GET /api/agent/loans`
 

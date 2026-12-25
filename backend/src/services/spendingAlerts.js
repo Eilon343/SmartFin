@@ -156,7 +156,7 @@ async function buildContext(user, now) {
     // One window wide enough for the burst, duplicate and unusual-charge rules together.
     const lookbackDays = Math.max(BURST_WINDOW_DAYS, DUPLICATE_WINDOW_DAYS, 7);
     const [recent] = await db.query(
-        `SELECT e.expense_id, e.amount, e.description, e.created_at,
+        `SELECT e.expense_id, e.amount, e.description, e.created_at, e.one_off,
                 COALESCE(c.is_fixed, FALSE) AS is_fixed, c.name AS category
          FROM expenses e
          LEFT JOIN categories c ON e.category_id = c.category_id
@@ -290,7 +290,8 @@ const RULES = [
         // Spent SO FAR, against time elapsed so far. Both sides must stop at today, which
         // getPnL's actuals now do on their own: its expense window ends at today and moves
         // dated future charges into commitments_ahead.
-        const spentToDate = num(pnl.variable_expenses);
+        // One-offs are out of the usual figure, so they are out of this side too.
+        const spentToDate = num(pnl.variable_expenses) - num(pnl.one_off?.variable);
         const spentShare = spentToDate / usual;
         if (spentShare <= elapsedShare * PACE_FACTOR) return null;
         return {
@@ -322,7 +323,7 @@ const RULES = [
         const expectedDaily = usualEveryday(pnl) / daysInCycle;
         if (expectedDaily <= 0) return null;
         const since = cy.addDays(ctx.today, -BURST_WINDOW_DAYS);
-        const rows = ctx.recent.filter((r) => !r.is_fixed && localDate(r.created_at) > since);
+        const rows = ctx.recent.filter((r) => !r.is_fixed && !Number(r.one_off) && localDate(r.created_at) > since);
         const total = rows.reduce((s, r) => s + num(r.amount), 0);
         const expected = expectedDaily * BURST_WINDOW_DAYS;
         if (total <= expected * BURST_FACTOR) return null;
@@ -389,7 +390,8 @@ const RULES = [
         const yesterday = cy.addDays(ctx.today, -1);
         // Largest first: if several qualify, the one worth raising is the biggest.
         const candidates = variable
-            .filter((r) => localDate(r.created_at) >= yesterday)
+            // One the user has already answered about is no news to them.
+            .filter((r) => localDate(r.created_at) >= yesterday && r.one_off == null)
             .sort((a, b) => num(b.amount) - num(a.amount));
 
         for (const hit of candidates) {

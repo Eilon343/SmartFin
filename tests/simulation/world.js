@@ -56,7 +56,7 @@ const CATEGORY = { שופרסל: 'Food', רמי: 'Food', מסעדת: 'Food', א�
 const categoryOf = (description) => CATEGORY[description.split(' ')[0]] || null;
 
 /**
- * @returns {{settings, card, salary, facts, feeds, events}}
+ * @returns {{settings, card, salary, facts, feeds, events, car, tuition}}
  *   facts   { day, spent?, income?, cycleDay?, seen, bill?, group? }: what is true. `seen` is
  *           when the app can first know it; `cycleDay` the day that decides the cycle.
  *   feeds   company → what the scraper returns, each row with `seen` and maybe `until`
@@ -166,6 +166,28 @@ function build(seed) {
         if (r.chance(0.02)) buy(day, -r.int(50, 300), 'זארה'); // a return
         if (day.endsWith('-17')) buy(day, gym, 'חדר כושר הולמס', add(day, r.int(0, 3)));
     }
+    // A car, paid for by a loan three days earlier, which is repaid from two months later.
+    let car = null;
+    if (seed % 2 === 0) {
+        const m = MONTHS[5 + (seed % 3)];
+        const first = `${MONTHS[MONTHS.indexOf(m) + 2]}-15`;
+        car = { amount: 10000, monthly: 720, boughtOn: `${m}-16`, loanOn: `${m}-13`, first, paid: [] };
+        feeds.leumi.push(txn(car.loanOn, car.amount, 'מגדל מקפת קרנות'), txn(car.boughtOn, -car.amount, 'רכישת רכב'));
+        // Received, but owed: from the first day it lowers what was spent, and is never income.
+        facts.push({ day: car.loanOn, spent: -car.amount, seen: car.loanOn }, { day: car.boughtOn, spent: car.amount, seen: car.boughtOn });
+        for (const due of MONTHS.map((x) => `${x}-15`).filter((d) => d >= first)) {
+            feeds.leumi.push(txn(due, -car.monthly, 'מגדל ביטוח ופנסיה'));
+            facts.push({ day: due, spent: car.monthly, seen: due });
+            car.paid.push(due);
+        }
+    }
+    // Tuition in four card payments, and then no more.
+    let tuition = null;
+    if (seed % 3 !== 0) {
+        tuition = { monthly: 1069, dates: MONTHS.slice(4, 8).map((m) => `${m}-12`) };
+        tuition.dates.forEach((day, i) => buy(day, tuition.monthly, 'שנקר שכר לימוד', day,
+            { type: 'installments', originalAmount: -4 * tuition.monthly, installments: { number: i + 1, total: 4 } }));
+    }
     for (const [on, total] of bills) {
         if (on >= END) continue;
         feeds.leumi.push(txn(on, -total, lump, add(on, 1)));
@@ -186,7 +208,7 @@ function build(seed) {
     const outage = r.chance(0.4) ? { company: r.pick(['leumi', card]), from: '2026-08-03', to: add('2026-08-03', r.int(5, 18)) } : null;
 
     return {
-        seed, settings: { cycle_anchor_day: anchor, salary_day: salaryDay }, card, lump, connected, outage, salary, gym,
+        seed, settings: { cycle_anchor_day: anchor, salary_day: salaryDay }, card, lump, connected, outage, salary, gym, car, tuition,
         facts, feeds, events: events.sort((a, b) => a.at.localeCompare(b.at)),
     };
 }
